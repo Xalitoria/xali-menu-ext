@@ -64,7 +64,7 @@ public final class EssentialsExtension extends MenuExtension {
 
     @Override
     public String getVersion() {
-        return "1.0.0";
+        return "1.1.0";
     }
 
     @Override
@@ -102,6 +102,8 @@ public final class EssentialsExtension extends MenuExtension {
 
             context.registerItemProperty("kit-preview", Map.of("kit", "tools", "prefix", "&7- "),
                 settings -> new KitPreview(settings.requireString("kit"), settings.getString("prefix", "&7- ")));
+
+            ShippedMenus.install(context, "essentials", ShippedMenus.ESSENTIALS);
         }
 
         static IEssentials essentials() {

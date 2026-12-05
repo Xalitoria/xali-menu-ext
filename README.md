@@ -19,7 +19,7 @@ without a change to it and without its author, the way a PlaceholderAPI expansio
 
 | Plugin | Needed | Purpose |
 |---|---|---|
-| XaliMenu 0.7.0 or newer | Yes | Loads the jars. Older versions do not have Kotlin `object` extensions and `fun interface` types. |
+| XaliMenu 0.8.0 or newer | Yes | Loads the jars and registers each extension's shipped menu folder (`registerMenuFolder`). XaliMenu 0.12.0+ also loads extensions before Brigadier command registration so shipped menu commands register cleanly at startup. |
 | The plugin an extension is for | Yes | An extension waits until its plugin has enabled, and is taken away when it is disabled. |
 
 ### Modules
@@ -34,18 +34,28 @@ without a change to it and without its author, the way a PlaceholderAPI expansio
 user $ scripts/xali build menu-ext --jar
 ```
 
-Copy `build/libs/menu-ext/xali-menu-ext-essentials-<version>.jar` into `plugins/XaliMenu/extensions`, and the files of
-`menu-ext/essentials/menus` into `plugins/XaliMenu/menus` for the menus you want. The jars are read at the start and by
-`/xmenu extensions reload`, which also reads the menus again.
+Copy `build/libs/menu-ext/xali-menu-ext-essentials-<version>.jar` into `plugins/XaliMenu/extensions`. The jar is read at
+startup and by `/xmenu extensions reload`, which also reads the menus again.
 
-The jar holds only the extension: XaliMenu's API, Paper, EssentialsX and the Kotlin runtime are on the server, so none of them is shaded.
-It is compiled against EssentialsX 2.21.2 (`net.essentialsx:EssentialsX` and `BaseProviders` in the version catalog) and has been run
-on 2.22.
+On first load (once EssentialsX is enabled), each extension automatically writes its default menus into its own folder and
+registers them with XaliMenu:
+
+- `plugins/XaliMenu/extensions/kits/menus/` (`kits:kits`, `kits:kitpreview`, `kits:kiteditor`)
+- `plugins/XaliMenu/extensions/essentials/menus/` (`essentials:es`, `essentials:esw`, `essentials:esh`, `essentials:esk`)
+
+Files already present in those folders belong to the server admin and are never overwritten. If you previously copied any
+of those `.conf` files into `plugins/XaliMenu/menus/` by hand, delete the old copies if you want the shipped menus to own
+their commands.
+
+The jar holds only the extension and its default menu files: XaliMenu's API, Paper, EssentialsX and the Kotlin runtime are
+on the server, so none of them is shaded. It is compiled against EssentialsX 2.21.2 (`net.essentialsx:EssentialsX` and
+`BaseProviders` in the version catalog) and has been run on 2.22.
 
 ### Removal
 
-Delete the jar and run `/xmenu extensions reload`. The menu files stay: delete the ones you copied, or XaliMenu reports menus that name
-actions that are gone.
+Delete the jar and run `/xmenu extensions reload`. Its registered menu folders are unregistered automatically; delete
+`plugins/XaliMenu/extensions/kits` and `plugins/XaliMenu/extensions/essentials` as well if you no longer want the saved
+menu files on disk.
 
 ## Essentials
 
@@ -64,15 +74,18 @@ exact stacks EssentialsX gives, made by its own parser, so a preview cannot diff
 
 ### Menus
 
-| File | Commands | Shows |
-|---|---|---|
-| `kits.conf` | `/kits` | The kits, each with its status and wait: left click claims, right click previews, shift-click edits (with `essentials.createkit`). A button creates a kit. |
-| `kitpreview.conf` | `/kitpreview`, `/showkit`, `/kitshow`, `/preview` | What is in a kit. |
-| `kiteditor.conf` | `/kiteditor`, `/editkit`, `/kitedit` | Add the held item or the inventory, remove an item, give it, set the delay, delete the kit. Commands and money lines of the kit are kept when its items change. |
-| `es.conf`, `esw.conf`, `esh.conf`, `esk.conf` | `/xes`, `/xesw`, `/xesh`, `/xesk` | A hub, and the warps, homes and kits as paged menus: examples of the first extension. |
+Both extensions ship and register their default menus automatically (`plugins/XaliMenu/extensions/kits/menus/` and
+`plugins/XaliMenu/extensions/essentials/menus/`):
 
-None of them replaces `/kit`, `/ekit`, `/ekits`, `/eshowkit`, `/ecreatekit` or `/edelkit`. XaliMenu says in the log which commands its
-menus take over.
+| Menu id | Commands | Shows |
+|---|---|---|
+| `kits:kits` (`kits.conf`) | `/kits` | The kits, each with its status and wait: left click claims, right click previews, shift-click edits (with `essentials.createkit`). A button creates a kit. |
+| `kits:kitpreview` (`kitpreview.conf`) | `/kitpreview`, `/showkit`, `/kitshow`, `/preview` | What is in a kit. |
+| `kits:kiteditor` (`kiteditor.conf`) | `/kiteditor`, `/editkit`, `/kitedit` | Add the held item or the inventory, remove an item, give it, set the delay, delete the kit. Commands and money lines of the kit are kept when its items change. |
+| `essentials:es`, `essentials:esw`, `essentials:esh`, `essentials:esk` | `/xes`, `/xesw`, `/xesh`, `/xesk` | A hub, and the warps, homes and kits as paged menus: examples of the first extension. |
+
+None of them replaces `/kit`, `/ekit`, `/ekits`, `/eshowkit`, `/ecreatekit` or `/edelkit` (so `/kit <name>` continues to
+work directly in EssentialsX). XaliMenu says in the log which commands its menus take over.
 
 ### Permissions
 
@@ -104,10 +117,10 @@ user $ scripts/xali test menu-ext
 
 | Test | Shows |
 |---|---|
-| `EssentialsExtensionsTest` | Both extensions are created and described with no EssentialsX class available, have different identifiers, and register every name the menu files use. |
+| `EssentialsExtensionsTest` | Both extensions are created and described with no EssentialsX class available, have different identifiers, register every name and menu folder the menu files use, extract missing shipped menus without overwriting admin edits, and detect earlier manual copies. |
 
-The behavior on a server is in the live tests: `menu/live/setup.sh` with `XM_ESSENTIALS=<EssentialsX jar>` installs the jar and its
-menus, and `node /tmp/xm-live/bot/kits.js` and `bot/essentials.js` drive them (see the
+The behavior on a server is in the live tests: `menu/live/setup.sh` with `XM_ESSENTIALS=<EssentialsX jar>` installs the jar (which
+ships its own menus), and `node /tmp/xm-live/bot/kits.js` and `bot/essentials.js` drive them (see the
 [live tests](../menu/live/README.md#usage); they need `op Tester` for the admin run). The sources of the bots are in
 `essentials/live/bot`.
 

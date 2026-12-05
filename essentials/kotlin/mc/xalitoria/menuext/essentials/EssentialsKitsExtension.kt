@@ -49,7 +49,7 @@ import java.util.concurrent.ConcurrentHashMap
 object EssentialsKitsExtension : MenuExtension() {
     override val identifier = "kits"
     override val author = "xalitoria"
-    override val version = "1.0.0"
+    override val version = "1.1.0"
     override val requiredPlugins = listOf("Essentials")
 
     override fun register(context: ExtensionContext) {
@@ -213,6 +213,8 @@ private object KitsSupport {
             val kitExpr = s.requireString("kit")
             Action { ctx -> deleteKit(ctx, kitExpr) }
         }
+
+        ShippedMenus.install(context, "kits", ShippedMenus.KITS)
     }
 
     // Helpers.

@@ -8,7 +8,7 @@ plugins {
 subprojects {
     // Named for the package of what the module holds, see the Packages section of the root README.
     group = "mc.xalitoria.menuext"
-    version = "0.1.0"
+    version = "0.2.0"
 }
 
 tasks.named("build") {

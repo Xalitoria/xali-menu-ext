@@ -2,8 +2,16 @@ package mc.xalitoria.menuext.essentials
 
 import net.xalitoria.menu.ExtensionContext
 import net.xalitoria.menu.MenuExtension
+import java.io.File
 import java.lang.reflect.Proxy
 import java.net.URLClassLoader
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.logging.Logger
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -30,15 +38,42 @@ class EssentialsExtensionsTest {
         return (field?.get(null) ?: type.getDeclaredConstructor().newInstance()) as MenuExtension
     }
 
+    private fun fakeContext(
+        id: String,
+        dataFolder: Path,
+        added: MutableCollection<String>,
+        registeredFolders: MutableCollection<File>,
+    ): ExtensionContext {
+        val logger = Logger.getLogger("test-$id").also { it.useParentHandlers = false }
+        return Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ExtensionContext::class.java)) { _, method, args ->
+            when (method.name) {
+                "getDataFolder" -> dataFolder.toFile()
+                "getLogger" -> logger
+                "registerMenuFolder" -> {
+                    registeredFolders += args[0] as File
+                    id
+                }
+                else -> {
+                    val kind = method.name.removePrefix("register")
+                    when {
+                        kind == "ItemSource" -> added += kind
+                        method.name.startsWith("register") && args != null && args[0] is String -> added += "$kind ${args[0]}"
+                    }
+                    null
+                }
+            }
+        } as ExtensionContext
+    }
+
     private val location = EssentialsKitsExtension::class.java.protectionDomain.codeSource.location
     private val javaLocation = EssentialsExtension::class.java.protectionDomain.codeSource.location
 
     @Test
     fun theExtensionsAreCreatedAndDescribedWithoutEssentialsX() {
         WithoutEssentials(arrayOf(location, javaLocation)).use { loader ->
-            for (name in listOf("mc.xalitoria.menuext.essentials.EssentialsExtension", "mc.xalitoria.menuext.essentials.EssentialsKitsExtension")) {
+            for (name in ["mc.xalitoria.menuext.essentials.EssentialsExtension", "mc.xalitoria.menuext.essentials.EssentialsKitsExtension"]) {
                 val extension = create(loader, name)
-                assertEquals(listOf("Essentials"), extension.requiredPlugins, name)
+                assertEquals(["Essentials"], extension.requiredPlugins, name)
                 assertTrue(extension.identifier.matches(Regex("[a-z0-9_.-]+")), name)
                 assertTrue(extension.canRegister(), name)
             }
@@ -53,29 +88,72 @@ class EssentialsExtensionsTest {
     /** What each extension adds, by the name it registers (XaliMenu adds `identifier:`): menu files rely on these, so a change here is a deliberate one. */
     @Test
     fun theyAddWhatTheMenuFilesUse() {
-        val added = sortedSetOf<String>()
-        val context = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(ExtensionContext::class.java)) { _, method, args ->
-            val kind = method.name.removePrefix("register")
-            when {
-                kind == "ItemSource" -> added += kind
-                method.name.startsWith("register") && args != null && args[0] is String -> added += "$kind ${args[0]}"
-            }
-            null
-        } as ExtensionContext
-        EssentialsExtension().register(context)
-        EssentialsKitsExtension.register(context)
+        val root = Files.createTempDirectory("menu-ext-test")
+        try {
+            val added = sortedSetOf<String>()
+            val folders = ArrayList<File>()
+            val essDir = root.resolve("extensions/essentials")
+            val kitsDir = root.resolve("extensions/kits")
+            EssentialsExtension().register(fakeContext("essentials", essDir, added, folders))
+            EssentialsKitsExtension.register(fakeContext("kits", kitsDir, added, folders))
 
-        val expected = listOf(
-            // essentials
-            "Action warp", "Action home", "Action sethome", "Action delhome", "Action kit", "Action back", "Action afk",
-            "Catalog warps", "Catalog homes", "Catalog kits", "Condition state", "Condition home", "Condition kit",
-            // kits
-            "Action claim", "Action create", "Action add-held", "Action import-inventory", "Action remove-item", "Action give-item",
-            "Action set-delay", "Action delete", "Catalog items", "Condition authorized", "Condition exists", "Condition ready",
-            "ItemProperty kit-info", "ItemProperty kit-preview", "ItemProperty append-lore", "ItemProperty kit-preview",
-            "Completer kits", "Completer preview", "Completer preview-usable", "Completer editor", "ItemSource",
-        )
-        val missing = expected.filter { it !in added }
-        assertTrue(missing.isEmpty(), "missing $missing from $added")
+            val expected = [
+                // essentials
+                "Action warp", "Action home", "Action sethome", "Action delhome", "Action kit", "Action back", "Action afk",
+                "Catalog warps", "Catalog homes", "Catalog kits", "Condition state", "Condition home", "Condition kit",
+                // kits
+                "Action claim", "Action create", "Action add-held", "Action import-inventory", "Action remove-item", "Action give-item",
+                "Action set-delay", "Action delete", "Catalog items", "Condition authorized", "Condition exists", "Condition ready",
+                "ItemProperty kit-info", "ItemProperty kit-preview", "ItemProperty append-lore",
+                "Completer kits", "Completer preview", "Completer preview-usable", "Completer editor", "ItemSource",
+            ]
+            val missing = expected.filter { it !in added }
+            assertTrue(missing.isEmpty(), "missing $missing from $added")
+
+            assertEquals([essDir.resolve("menus").toFile(), kitsDir.resolve("menus").toFile()], folders)
+            for (name in ShippedMenus.ESSENTIALS) {
+                assertTrue(essDir.resolve("menus/$name.conf").exists(), "missing shipped menu essentials:$name")
+            }
+            for (name in ShippedMenus.KITS) {
+                assertTrue(kitsDir.resolve("menus/$name.conf").exists(), "missing shipped menu kits:$name")
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun shippedMenusKeepAdminEditsAndDetectManualCopies() {
+        val root = Files.createTempDirectory("menu-ext-shipped")
+        try {
+            val folder = root.resolve("extensions/kits/menus")
+            val defaults = ShippedMenus.read("kits", ShippedMenus.KITS)
+            assertEquals(ShippedMenus.KITS, ShippedMenus.write(folder, defaults))
+
+            // Cross-menu opens in shipped kits menus address each other by full namespace id.
+            assertTrue("menu = \"kits:kitpreview\"" in defaults.getValue("kits"))
+            assertTrue("menu = \"kits:kiteditor\"" in defaults.getValue("kits"))
+            assertTrue("menu = \"kits:kits\"" in defaults.getValue("kitpreview"))
+            assertTrue("menu = \"kits:kits\"" in defaults.getValue("kiteditor"))
+
+            // An admin's edits are never overwritten automatically.
+            val edited = folder.resolve("kits.conf")
+            edited.writeText("# customized\ntitle = \"Custom Kits\"\n")
+            assertEquals([], ShippedMenus.write(folder, defaults))
+            assertEquals("# customized\ntitle = \"Custom Kits\"\n", edited.readText())
+
+            // Replacing backs up the admin's file beside the restored default.
+            assertEquals(["kits"], ShippedMenus.write(folder, defaults, replace = true))
+            assertEquals("# customized\ntitle = \"Custom Kits\"\n", folder.resolve("kits.conf.bak").readText())
+            assertEquals(defaults.getValue("kits"), edited.readText())
+
+            // Earlier manual copies in plugins/XaliMenu/menus are detected without touching them.
+            val rootMenus = root.resolve("menus").also { it.createDirectories() }
+            rootMenus.resolve("kits.conf").writeText("title = \"Old\"\n")
+            assertEquals(["kits"], ShippedMenus.leftovers(rootMenus, ShippedMenus.KITS))
+            assertTrue(rootMenus.resolve("kits.conf").exists())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 }
