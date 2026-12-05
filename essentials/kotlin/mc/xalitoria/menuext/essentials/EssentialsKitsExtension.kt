@@ -26,6 +26,7 @@ import org.bukkit.inventory.ItemStack
 import java.util.Base64
 import java.util.Locale
 import java.util.TreeSet
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * All-in-one XaliMenu extension for EssentialsX kits: kit list/selector (`kits.conf`), kit preview (`kitpreview.conf`),
@@ -59,8 +60,11 @@ object EssentialsKitsExtension : MenuExtension() {
 /** Everything that touches EssentialsX classes. */
 private object KitsSupport {
     private val KIT_NAME = Regex("[a-z0-9_-]+")
+    private val SPACES = Regex(" +")
 
     data class ParsedItem(val rawIndex: Int, val stack: ItemStack)
+    private data class CachedKit(val lines: List<String>, val entries: List<ParsedItem>)
+    private val parsedCache = ConcurrentHashMap<String, CachedKit>()
 
     fun register(context: ExtensionContext) {
         // Completers.
@@ -147,7 +151,7 @@ private object KitsSupport {
                 val index = id.substring(slash + 1).toIntOrNull() ?: return null
                 if (index < 0) return null
                 val entries = parseEntries(ess, kitName)
-                return entries.getOrNull(index)?.stack
+                return entries.getOrNull(index)?.stack?.clone()
             }
         })
 
@@ -267,11 +271,22 @@ private object KitsSupport {
         ctx.abort()
     }
 
+    private fun countItemLines(ess: IEssentials, match: String): Int {
+        val lines = rawLines(ess, match) ?: return 0
+        val currency = currencyOf(ess)
+        return lines.count { !isNonItemLine(it.trim(), currency) }
+    }
+
     /** Parses the real items of [kitName], keeping each item's original index in the kit's raw `items` list. */
     private fun parseEntries(ess: IEssentials, kitName: String): List<ParsedItem> {
         val match = ess.kits.matchKit(kitName) ?: return emptyList()
         val lines = rawLines(ess, match)
-        if (lines.isNullOrEmpty()) return emptyList()
+        if (lines.isNullOrEmpty()) {
+            parsedCache.remove(match)
+            return emptyList()
+        }
+        val cached = parsedCache[match]
+        if (cached != null && cached.lines == lines) return cached.entries
 
         val currency = currencyOf(ess)
         val allowUnsafe = ess.settings.allowUnsafeEnchantments()
@@ -289,7 +304,7 @@ private object KitsSupport {
                 if (line.startsWith("@")) {
                     serializer?.deserializeItem(Base64.getMimeDecoder().decode(line.substring(1)))
                 } else {
-                    val parts = line.split(Regex(" +"))
+                    val parts = line.split(SPACES)
                     if (parts.isEmpty() || parts[0].isEmpty()) return@runCatching null
                     val amount = if (parts.size > 1) parts[1].toInt() else 1
                     val base = ess.itemDb.get(parts[0], amount)
@@ -303,6 +318,8 @@ private object KitsSupport {
                 result.add(ParsedItem(rawIndex, stack))
             }
         }
+        if (parsedCache.size > 256 && !parsedCache.containsKey(match)) parsedCache.clear()
+        parsedCache[match] = CachedKit(lines.toList(), result)
         return result
     }
 
@@ -371,7 +388,7 @@ private object KitsSupport {
                 if (usable && !allowed) return@runCatching
                 val kit = Kit(name, ess)
                 val delay = delayOf(ess, name)
-                val entries = parseEntries(ess, name)
+                val itemCount = countItemLines(ess, name)
                 val next = nextUse(kit, user)
                 val wait = waiting(next)
                 val isReady = allowed && next == 0L
@@ -391,13 +408,13 @@ private object KitsSupport {
                         "name" to name,
                         "delay" to delay.toString(),
                         "delay_text" to formatDelay(delay),
-                        "items" to entries.size.toString(),
+                        "items" to itemCount.toString(),
                         "permitted" to allowed.toString(),
                         "ready" to isReady.toString(),
                         "wait" to wait.toString(),
                         "wait_text" to waitText,
                         "status" to status,
-                        "icon" to if (entries.isEmpty()) "chest" else "kits:$name/0",
+                        "icon" to if (itemCount == 0) "chest" else "kits:$name/0",
                     ),
                 )
             }

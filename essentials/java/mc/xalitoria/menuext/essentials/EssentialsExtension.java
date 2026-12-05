@@ -58,7 +58,7 @@ public final class EssentialsExtension extends MenuExtension {
 
     @Override
     public String getAuthor() {
-        return "live tests";
+        return "xalitoria";
     }
 
     @Override
@@ -104,11 +104,13 @@ public final class EssentialsExtension extends MenuExtension {
         }
 
         static IEssentials essentials() {
-            return (IEssentials) Bukkit.getPluginManager().getPlugin("Essentials");
+            var plugin = Bukkit.getPluginManager().getPlugin("Essentials");
+            return plugin instanceof IEssentials ess ? ess : null;
         }
 
         static User user(MenuContext ctx) {
-            return essentials().getUser(ctx.getPlayer());
+            IEssentials ess = essentials();
+            return ess == null ? null : ess.getUser(ctx.getPlayer());
         }
 
         /** Says what went wrong in EssentialsX's own words, the way its commands do. */
@@ -117,13 +119,15 @@ public final class EssentialsExtension extends MenuExtension {
             if (cause instanceof TranslatableException translatable) {
                 user.sendTl(translatable.getTlKey(), translatable.getArgs());
             } else {
-                essentials().showError(user.getSource(), cause, "xalimenu");
+                IEssentials ess = essentials();
+                if (ess != null) ess.showError(user.getSource(), cause, "xalimenu");
             }
         }
 
         /** Runs [body] for an action that needs the permission; a denial and a failure are answered as EssentialsX would. */
         static void run(MenuContext ctx, String permission, Body body) {
             User user = user(ctx);
+            if (user == null) return;
             if (!user.isAuthorized("essentials." + permission)) {
                 user.sendTl("noAccessCommand");
                 return;
@@ -154,7 +158,8 @@ public final class EssentialsExtension extends MenuExtension {
         }
 
         static boolean perWarp(User user, String warp, boolean usable) {
-            return !usable || !essentials().getSettings().getPerWarpPermission() || user.isAuthorized("essentials.warps." + warp);
+            IEssentials ess = essentials();
+            return ess != null && (!usable || !ess.getSettings().getPerWarpPermission() || user.isAuthorized("essentials.warps." + warp));
         }
 
         static Map<String, String> place(String name, Location location) {
@@ -205,12 +210,14 @@ public final class EssentialsExtension extends MenuExtension {
     private record Warps(boolean usable) implements Catalog {
         @Override
         public List<Map<String, String>> elements(MenuContext ctx) {
+            IEssentials ess = Ess.essentials();
             User user = Ess.user(ctx);
+            if (ess == null || user == null) return List.of();
             List<Map<String, String>> elements = new ArrayList<>();
-            for (String name : new TreeSet<>(Ess.essentials().getWarps().getList())) {
+            for (String name : new TreeSet<>(ess.getWarps().getList())) {
                 if (!Ess.perWarp(user, name, usable)) continue;
                 try {
-                    elements.add(Ess.place(name, Ess.essentials().getWarps().getWarp(name)));
+                    elements.add(Ess.place(name, ess.getWarps().getWarp(name)));
                 } catch (Exception ignored) {
                     // a warp in a world that is not loaded has no place to show
                 }
@@ -223,6 +230,7 @@ public final class EssentialsExtension extends MenuExtension {
         @Override
         public List<Map<String, String>> elements(MenuContext ctx) {
             User user = Ess.user(ctx);
+            if (user == null) return List.of();
             List<Map<String, String>> elements = new ArrayList<>();
             for (String name : new TreeSet<>(user.getHomes())) {
                 try {
@@ -240,6 +248,7 @@ public final class EssentialsExtension extends MenuExtension {
         public List<Map<String, String>> elements(MenuContext ctx) {
             IEssentials ess = Ess.essentials();
             User user = Ess.user(ctx);
+            if (ess == null || user == null) return List.of();
             if (!user.isAuthorized("essentials.kit")) return List.of();
             List<Map<String, String>> elements = new ArrayList<>();
             for (String name : new TreeSet<>(ess.getKits().getKitKeys())) {
@@ -272,6 +281,7 @@ public final class EssentialsExtension extends MenuExtension {
         @Override
         public boolean test(MenuContext ctx) {
             User user = Ess.user(ctx);
+            if (user == null) return false;
             return switch (what) {
                 case "afk" -> user.isAfk();
                 case "god" -> user.isGodModeEnabled();
@@ -285,17 +295,27 @@ public final class EssentialsExtension extends MenuExtension {
     private record HasHome(String name) implements Condition {
         @Override
         public boolean test(MenuContext ctx) {
-            List<String> homes = Ess.user(ctx).getHomes();
-            return name == null ? !homes.isEmpty() : homes.stream().anyMatch(home -> home.equalsIgnoreCase(name));
+            User user = Ess.user(ctx);
+            if (user == null) return false;
+            List<String> homes = user.getHomes();
+            if (name == null) return !homes.isEmpty();
+            String resolved = ctx.parse(name).trim();
+            return !resolved.isEmpty() && homes.stream().anyMatch(home -> home.equalsIgnoreCase(resolved));
         }
     }
 
     private record KitReady(String name) implements Condition {
         @Override
         public boolean test(MenuContext ctx) {
+            IEssentials ess = Ess.essentials();
+            User user = Ess.user(ctx);
+            if (ess == null || user == null) return false;
             try {
-                Kit kit = new Kit(name, Ess.essentials());
-                User user = Ess.user(ctx);
+                String resolved = ctx.parse(name).trim();
+                if (resolved.isEmpty()) return false;
+                String match = ess.getKits().matchKit(resolved);
+                if (match == null) return false;
+                Kit kit = new Kit(match, ess);
                 return user.isAuthorized("essentials.kit") && Ess.permitted(kit, user) && Ess.ready(kit, user);
             } catch (Exception missing) {
                 return false;
