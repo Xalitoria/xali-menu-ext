@@ -15,6 +15,7 @@ import java.util.concurrent.CompletionException;
 import net.ess3.api.IEssentials;
 import net.ess3.api.TranslatableException;
 import net.ess3.api.events.AfkStatusChangeEvent;
+import net.ess3.api.events.KitClaimEvent;
 import net.ess3.provider.SerializationProvider;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -126,8 +127,13 @@ public final class EssentialsExtension extends MenuExtension {
 
         /** Runs [body] for an action that needs the permission; a denial and a failure are answered as EssentialsX would. */
         static void run(MenuContext ctx, String permission, Body body) {
+            if (!ctx.getPlayer().isOnline() || ctx.getPlayer().isDead()) return;
             User user = user(ctx);
             if (user == null) return;
+            if (user.isJailed() && !"afk".equals(permission)) {
+                user.sendTl("jailMessage");
+                return;
+            }
             if (!user.isAuthorized("essentials." + permission)) {
                 user.sendTl("noAccessCommand");
                 return;
@@ -159,7 +165,7 @@ public final class EssentialsExtension extends MenuExtension {
 
         static boolean perWarp(User user, String warp, boolean usable) {
             IEssentials ess = essentials();
-            return ess != null && (!usable || !ess.getSettings().getPerWarpPermission() || user.isAuthorized("essentials.warps." + warp));
+            return ess != null && (!usable || !ess.getSettings().getPerWarpPermission() || user.isAuthorized("essentials.warps." + warp.toLowerCase(Locale.ROOT)));
         }
 
         static Map<String, String> place(String name, Location location) {
@@ -332,7 +338,7 @@ public final class EssentialsExtension extends MenuExtension {
                 String name = ctx.parse(this.name);
                 IEssentials ess = Ess.essentials();
                 if (!Ess.perWarp(user, name, true)) {
-                    user.sendTl("noPerm", "essentials.warps." + name);
+                    user.sendTl("noPerm", "essentials.warps." + name.toLowerCase(Locale.ROOT));
                     return;
                 }
                 user.getAsyncTeleport().warp(user, name, new Trade("warp", ess), PlayerTeleportEvent.TeleportCause.COMMAND, Ess.teleportResult(user));
@@ -364,12 +370,20 @@ public final class EssentialsExtension extends MenuExtension {
                     user.sendTl("invalidHomeName");
                     return;
                 }
+                IEssentials ess = Ess.essentials();
                 boolean known = user.getHomes().stream().anyMatch(home -> home.equalsIgnoreCase(name));
-                int limit = Ess.essentials().getSettings().getHomeLimit(user);
+                if (!known && !user.getHomes().isEmpty() && !user.isAuthorized("essentials.sethome.multiple")) {
+                    user.sendTl("maxHomes", 1);
+                    return;
+                }
+                int limit = ess.getSettings().getHomeLimit(user);
                 if (!known && user.getHomes().size() >= limit && !user.isAuthorized("essentials.sethome.multiple.unlimited")) {
                     user.sendTl("maxHomes", limit);
                     return;
                 }
+                Trade trade = new Trade("sethome", ess);
+                trade.isAffordableFor(user);
+                trade.charge(user);
                 user.setHome(name, user.getBase().getLocation());
                 user.sendTl("homeSet");
             });
@@ -397,13 +411,16 @@ public final class EssentialsExtension extends MenuExtension {
                     user.sendTl("kitNotFound");
                     return;
                 }
-                // The same steps, in the same order, as EssentialsX's /kit.
+                // Follow EssentialsX's /kit checks and fire KitClaimEvent; charge before setTime so a charge failure never burns cooldowns.
                 Kit kit = new Kit(match, ess);
                 kit.checkPerms(user);
                 kit.checkDelay(user);
                 kit.checkAffordable(user);
-                kit.setTime(user);
+                KitClaimEvent claimEvent = new KitClaimEvent(user, kit);
+                Bukkit.getPluginManager().callEvent(claimEvent);
+                if (claimEvent.isCancelled()) return;
                 kit.chargeUser(user);
+                kit.setTime(user);
                 boolean fits = kit.expandItems(user);
                 user.sendTl("kitReceive", match);
                 if (!fits) user.sendTl("kitInvFull");

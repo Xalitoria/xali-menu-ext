@@ -489,9 +489,14 @@ private object KitsSupport {
     // Action implementations.
 
     private fun claimKit(ctx: MenuContext, kitExpr: String) {
+        if (!ctx.player.isOnline || ctx.player.isDead) return
         val ess = essentials() ?: return
         if (!requirePerm(ctx, "essentials.kit")) return
         val user = ess.getUser(ctx.player)
+        if (user.isJailed) {
+            user.sendTl("jailMessage")
+            return
+        }
         try {
             val match = ess.kits.matchKit(ctx.parse(kitExpr).trim())
             if (match == null) {
@@ -502,13 +507,27 @@ private object KitsSupport {
             kit.checkPerms(user)
             kit.checkDelay(user)
             kit.checkAffordable(user)
-            kit.setTime(user)
+            val claimEvent = net.ess3.api.events.KitClaimEvent(user, kit)
+            Bukkit.getPluginManager().callEvent(claimEvent)
+            if (claimEvent.isCancelled) return
             kit.chargeUser(user)
+            kit.setTime(user)
             val fits = kit.expandItems(user)
             user.sendTl("kitReceive", match)
             if (!fits) user.sendTl("kitInvFull")
         } catch (error: Exception) {
             fail(ess, user, error)
+        }
+    }
+
+    private fun checkKitPerm(ess: IEssentials, ctx: MenuContext, kitName: String): Boolean {
+        val user = ess.getUser(ctx.player)
+        return try {
+            Kit(kitName, ess).checkPerms(user)
+            true
+        } catch (error: Exception) {
+            fail(ess, user, error)
+            false
         }
     }
 
@@ -546,6 +565,7 @@ private object KitsSupport {
                 ctx.player.sendMessage(ctx.component("&cKit not found."))
                 return
             }
+            if (!checkKitPerm(ess, ctx, found)) return
             val lines = rawLines(ess, found)
             if (lines == null) {
                 unreadable(ctx, found)
@@ -580,6 +600,7 @@ private object KitsSupport {
                 ctx.player.sendMessage(ctx.component("&cKit not found."))
                 return
             }
+            if (!checkKitPerm(ess, ctx, found)) return
             // Keep existing command and currency lines so editing items does not wipe kit commands or money rewards.
             val currency = currencyOf(ess)
             val existing = rawLines(ess, found)
@@ -604,6 +625,7 @@ private object KitsSupport {
         val index = ctx.parse(slotExpr).trim().toIntOrNull() ?: return
         val match = synchronized(ess.kits) {
             val found = ess.kits.matchKit(ctx.parse(kitExpr).trim()) ?: return
+            if (!checkKitPerm(ess, ctx, found)) return
             val entries = parseEntries(ess, found)
             if (index !in entries.indices) return
             val rawIndex = entries[index].rawIndex
@@ -622,9 +644,11 @@ private object KitsSupport {
     }
 
     private fun giveItem(ctx: MenuContext, kitExpr: String, slotExpr: String) {
+        if (!ctx.player.isOnline || ctx.player.isDead) return
         val ess = essentials() ?: return
         if (!requirePerm(ctx, "essentials.createkit")) return
         val match = ess.kits.matchKit(ctx.parse(kitExpr).trim()) ?: return
+        if (!checkKitPerm(ess, ctx, match)) return
         val index = ctx.parse(slotExpr).trim().toIntOrNull() ?: return
         val entries = parseEntries(ess, match)
         if (index !in entries.indices) return
@@ -653,6 +677,10 @@ private object KitsSupport {
             val found = ess.kits.matchKit(ctx.parse(kitExpr).trim())
             if (found == null) {
                 ctx.player.sendMessage(ctx.component("&cKit not found."))
+                ctx.abort()
+                return
+            }
+            if (!checkKitPerm(ess, ctx, found)) {
                 ctx.abort()
                 return
             }
