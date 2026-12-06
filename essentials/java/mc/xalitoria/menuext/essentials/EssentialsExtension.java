@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import net.ess3.api.IEssentials;
 import net.ess3.api.TranslatableException;
 import net.ess3.api.events.AfkStatusChangeEvent;
@@ -127,23 +129,32 @@ public final class EssentialsExtension extends MenuExtension {
             }
         }
 
-        /** Runs [body] for an action that needs the permission; a denial and a failure are answered as EssentialsX would. */
+        /** Runs [body] for an action that needs the permission; a denial and a failure are answered as EssentialsX would and abort the action chain. */
         static void run(MenuContext ctx, String permission, Body body) {
-            if (!ctx.getPlayer().isOnline() || ctx.getPlayer().isDead()) return;
+            if (!ctx.getPlayer().isOnline() || ctx.getPlayer().isDead()) {
+                ctx.abort();
+                return;
+            }
             User user = user(ctx);
-            if (user == null) return;
+            if (user == null) {
+                ctx.abort();
+                return;
+            }
             if (user.isJailed() && !"afk".equals(permission)) {
                 user.sendTl("jailMessage");
+                ctx.abort();
                 return;
             }
             if (!user.isAuthorized("essentials." + permission)) {
                 user.sendTl("noAccessCommand");
+                ctx.abort();
                 return;
             }
             try {
                 body.run(user);
             } catch (Exception error) {
                 fail(user, error);
+                ctx.abort();
             }
         }
 
@@ -197,11 +208,15 @@ public final class EssentialsExtension extends MenuExtension {
             }
         }
 
+        /** Seconds until the kit can be used again from a pre-fetched [nextUse] timestamp; 0 when it can, or never can. */
+        static long waitingFrom(long nextUse) {
+            return nextUse <= 0 ? 0 : Math.max(0, (nextUse - System.currentTimeMillis() + 999) / 1000);
+        }
+
         /** Seconds until the kit can be used again; 0 when it can, or never can. */
         static long waiting(Kit kit, User user) {
             try {
-                long next = kit.getNextUse(user);
-                return next <= 0 ? 0 : Math.max(0, (next - System.currentTimeMillis() + 999) / 1000);
+                return waitingFrom(kit.getNextUse(user));
             } catch (Exception unknown) {
                 return 0;
             }
@@ -264,10 +279,16 @@ public final class EssentialsExtension extends MenuExtension {
                     Kit kit = new Kit(name, ess);
                     boolean allowed = Ess.permitted(kit, user);
                     if (usable && !allowed) continue;
+                    long nextUse;
+                    try {
+                        nextUse = kit.getNextUse(user);
+                    } catch (Exception unknown) {
+                        nextUse = -1;
+                    }
                     Map<String, String> values = new LinkedHashMap<>();
                     values.put("name", name);
-                    values.put("ready", String.valueOf(allowed && Ess.ready(kit, user)));
-                    values.put("wait", String.valueOf(Ess.waiting(kit, user)));
+                    values.put("ready", String.valueOf(allowed && nextUse == 0));
+                    values.put("wait", String.valueOf(Ess.waitingFrom(nextUse)));
                     elements.add(values);
                 } catch (Exception ignored) {
                     // a kit that is not well defined is left out, as /kits does
@@ -341,6 +362,7 @@ public final class EssentialsExtension extends MenuExtension {
                 IEssentials ess = Ess.essentials();
                 if (!Ess.perWarp(user, name, true)) {
                     user.sendTl("noPerm", "essentials.warps." + name.toLowerCase(Locale.ROOT));
+                    ctx.abort();
                     return;
                 }
                 user.getAsyncTeleport().warp(user, name, new Trade("warp", ess), PlayerTeleportEvent.TeleportCause.COMMAND, Ess.teleportResult(user));
@@ -355,6 +377,7 @@ public final class EssentialsExtension extends MenuExtension {
                 Location location = user.getHome(ctx.parse(name));
                 if (location == null) {
                     user.sendTl("invalidHome", ctx.parse(name));
+                    ctx.abort();
                     return;
                 }
                 user.getAsyncTeleport().teleport(location, new Trade("home", Ess.essentials()), PlayerTeleportEvent.TeleportCause.COMMAND,
@@ -370,17 +393,20 @@ public final class EssentialsExtension extends MenuExtension {
                 String name = ctx.parse(this.name);
                 if (!name.matches("[A-Za-z0-9_-]+")) {
                     user.sendTl("invalidHomeName");
+                    ctx.abort();
                     return;
                 }
                 IEssentials ess = Ess.essentials();
                 boolean known = user.getHomes().stream().anyMatch(home -> home.equalsIgnoreCase(name));
                 if (!known && !user.getHomes().isEmpty() && !user.isAuthorized("essentials.sethome.multiple")) {
                     user.sendTl("maxHomes", 1);
+                    ctx.abort();
                     return;
                 }
                 int limit = ess.getSettings().getHomeLimit(user);
                 if (!known && user.getHomes().size() >= limit && !user.isAuthorized("essentials.sethome.multiple.unlimited")) {
                     user.sendTl("maxHomes", limit);
+                    ctx.abort();
                     return;
                 }
                 Trade trade = new Trade("sethome", ess);
@@ -411,6 +437,7 @@ public final class EssentialsExtension extends MenuExtension {
                 String match = ess.getKits().matchKit(ctx.parse(name));
                 if (match == null) {
                     user.sendTl("kitNotFound");
+                    ctx.abort();
                     return;
                 }
                 // Follow EssentialsX's /kit checks and fire KitClaimEvent; charge before setTime so a charge failure never burns cooldowns.
@@ -420,7 +447,10 @@ public final class EssentialsExtension extends MenuExtension {
                 kit.checkAffordable(user);
                 KitClaimEvent claimEvent = new KitClaimEvent(user, kit);
                 Bukkit.getPluginManager().callEvent(claimEvent);
-                if (claimEvent.isCancelled()) return;
+                if (claimEvent.isCancelled()) {
+                    ctx.abort();
+                    return;
+                }
                 kit.chargeUser(user);
                 kit.setTime(user);
                 boolean fits = kit.expandItems(user);
@@ -446,7 +476,14 @@ public final class EssentialsExtension extends MenuExtension {
 
     // Item properties.
 
+    private record PreviewEntry(String material, String amount) {}
+
+    private record CachedPreview(List<String> rawSnapshot, String currency, List<PreviewEntry> entries) {}
+
     private record KitPreview(String kit, String prefix) implements ValidatedItemProperty {
+        private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+        private static final ConcurrentHashMap<String, CachedPreview> PREVIEW_CACHE = new ConcurrentHashMap<>();
+
         @Override
         public List<String> validate() {
             if (kit.contains("{") || kit.contains("%")) return List.of();
@@ -457,25 +494,25 @@ public final class EssentialsExtension extends MenuExtension {
             return List.of();
         }
 
-        @Override
-        public void apply(ItemStack item, MenuContext ctx) {
-            IEssentials ess = Ess.essentials();
-            if (ess == null) return;
-            String resolved = ctx.parse(kit).trim();
-            if (resolved.isEmpty()) return;
-            String match = ess.getKits().matchKit(resolved);
-            if (match == null) return;
+        private static List<PreviewEntry> previewEntries(IEssentials ess, String match) {
             List<String> raw;
             try {
                 raw = new Kit(match, ess).getItems();
             } catch (Exception ignored) {
-                return;
+                return List.of();
             }
-            if (raw == null || raw.isEmpty()) return;
+            if (raw == null || raw.isEmpty()) {
+                PREVIEW_CACHE.remove(match);
+                return List.of();
+            }
             String currency = ess.getSettings().getCurrencySymbol();
             if (currency == null || currency.isEmpty()) currency = "$";
+            CachedPreview cached = PREVIEW_CACHE.get(match);
+            if (cached != null && cached.currency().equals(currency) && cached.rawSnapshot().equals(raw)) {
+                return cached.entries();
+            }
             SerializationProvider serializer = ess.provider(SerializationProvider.class);
-            List<Component> extra = new ArrayList<>();
+            List<PreviewEntry> parsed = new ArrayList<>();
             for (String line : raw) {
                 String trimmed = line == null ? "" : line.trim();
                 if (trimmed.isEmpty() || trimmed.startsWith("/") || trimmed.startsWith("$") || trimmed.startsWith(currency)) continue;
@@ -497,15 +534,34 @@ public final class EssentialsExtension extends MenuExtension {
                         continue;
                     }
                 } else {
-                    String[] parts = trimmed.split("\\s+");
+                    String[] parts = WHITESPACE.split(trimmed);
                     if (parts.length == 0 || parts[0].isEmpty()) continue;
-                    material = parts[0].split(":")[0];
+                    int colon = parts[0].indexOf(':');
+                    material = colon >= 0 ? parts[0].substring(0, colon) : parts[0];
                     amount = parts.length > 1 ? parts[1] : "1";
                 }
-                extra.add(ctx.component(prefix + material + " x" + amount)
+                parsed.add(new PreviewEntry(material, amount));
+            }
+            if (PREVIEW_CACHE.size() > 256 && !PREVIEW_CACHE.containsKey(match)) PREVIEW_CACHE.clear();
+            PREVIEW_CACHE.put(match, new CachedPreview(List.copyOf(raw), currency, List.copyOf(parsed)));
+            return parsed;
+        }
+
+        @Override
+        public void apply(ItemStack item, MenuContext ctx) {
+            IEssentials ess = Ess.essentials();
+            if (ess == null) return;
+            String resolved = ctx.parse(kit).trim();
+            if (resolved.isEmpty()) return;
+            String match = ess.getKits().matchKit(resolved);
+            if (match == null) return;
+            List<PreviewEntry> entries = previewEntries(ess, match);
+            if (entries.isEmpty()) return;
+            List<Component> extra = new ArrayList<>(entries.size());
+            for (PreviewEntry entry : entries) {
+                extra.add(ctx.component(prefix + entry.material() + " x" + entry.amount())
                     .decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE));
             }
-            if (extra.isEmpty()) return;
             item.editMeta(meta -> {
                 List<Component> lore = meta.lore() == null ? new ArrayList<>() : new ArrayList<>(meta.lore());
                 lore.addAll(extra);
