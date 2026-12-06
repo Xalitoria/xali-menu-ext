@@ -79,19 +79,19 @@ Both extensions ship and register their default menus automatically (`plugins/Xa
 
 | Menu id | Commands | Shows |
 |---|---|---|
-| `kits:kits` (`kits.conf`) | `/kits` | The kits, each with its status and wait: left click claims, right click previews, shift-click edits (with `essentials.createkit`). A button creates a kit. |
+| `kits:kits` (`kits.conf`) | `/kit`, `/kits` | The kits, each with its status and wait: left click claims, right click previews, shift-click edits (with `essentials.createkit`). A button creates a kit. |
 | `kits:kitpreview` (`kitpreview.conf`) | `/kitpreview`, `/showkit`, `/kitshow`, `/preview` | What is in a kit. |
 | `kits:kiteditor` (`kiteditor.conf`) | `/kiteditor`, `/editkit`, `/kitedit` | Add the held item or the inventory, remove an item, give it, set the delay, delete the kit. Commands and money lines of the kit are kept when its items change. |
 | `essentials:es`, `essentials:esw`, `essentials:esh`, `essentials:esk` | `/xes`, `/xesw`, `/xesh`, `/xesk` | A hub, and the warps, homes and kits as paged menus: examples of the first extension. |
 
-None of them replaces `/kit`, `/ekit`, `/ekits`, `/eshowkit`, `/ecreatekit` or `/edelkit` (so `/kit <name>` continues to
-work directly in EssentialsX). XaliMenu says in the log which commands its menus take over.
+None of them replaces `/ekit`, `/ekits`, `/eshowkit`, `/ecreatekit` or `/edelkit`, so EssentialsX's own commands remain
+available under their `e`-prefixed names. XaliMenu says in the log which commands its menus take over.
 
 ### Permissions
 
 EssentialsX's own nodes decide: `essentials.kit` and `essentials.kits.<name>` to see and claim, `essentials.showkit` to preview,
 `essentials.createkit` to edit and `essentials.delkit` to delete. EssentialsX does not give `essentials.kit` to default players, so
-they need it to use `/kits`.
+they need it to use `/kit` and `/kits`.
 
 ## Development
 

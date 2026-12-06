@@ -1,6 +1,6 @@
 // Part of the live tests of XaliMenu, see ../README.md. Needs XM_KITS=<EssentialsX jar> (and `op Tester` for admin mode).
-// Tests the unified Kotlin EssentialsKitsExtension: /kits list menu, /kitpreview (/showkit, /kitshow, /preview) with real
-// parsed items, /kiteditor (/editkit, /kitedit) CRUD + delay + delete, @kits:* tab completion, permissions, and /ekits untouched.
+// Tests the unified Kotlin EssentialsKitsExtension: /kit & /kits list menu, /kitpreview (/showkit, /kitshow, /preview) with real
+// parsed items, /kiteditor (/editkit, /kitedit) CRUD + delay + delete, @kits:* tab completion, permissions, and /ekit & /ekits untouched.
 const mineflayer = require('mineflayer')
 const bot = mineflayer.createBot({ host: '127.0.0.1', port: Number(process.env.XM_PORT || 25599), username: 'Tester', version: '26.1', auth: 'offline', hideErrors: true })
 const wait = ms => new Promise(r => setTimeout(r, ms))
@@ -49,7 +49,9 @@ bot.once('spawn', async () => {
     const found = await bot.tabComplete(line, false, false, 3000).catch(e => 'error ' + e.message)
     console.log(' ', JSON.stringify(line), '->', JSON.stringify(Array.isArray(found) ? found.map(m => m.match ?? m) : found))
   }
-  console.log('--- /ekits stays EssentialsX chat command (no window)')
+  console.log('--- /ekit and /ekits stay EssentialsX chat commands (no window)')
+  await open('/ekit')
+  console.log('  ekit window:', title)
   await open('/ekits')
   console.log('  ekits window:', title)
 
@@ -67,6 +69,11 @@ bot.once('spawn', async () => {
   console.log('--- /kitpreview firework (stack amount = 2 on third rocket)')
   await open('/kitpreview firework')
   console.log('  firework title:', title, 'slots:', showSlots())
+  if (bot.currentWindow) bot.closeWindow(bot.currentWindow); await wait(300)
+
+  console.log('--- /kit list menu (overrides EssentialsX /kit)')
+  await open('/kit')
+  console.log('  kit title:', title)
   if (bot.currentWindow) bot.closeWindow(bot.currentWindow); await wait(300)
 
   console.log('--- /kits list menu')

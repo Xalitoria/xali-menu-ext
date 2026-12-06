@@ -130,7 +130,8 @@ class EssentialsExtensionsTest {
             val defaults = ShippedMenus.read("kits", ShippedMenus.KITS)
             assertEquals(ShippedMenus.KITS, ShippedMenus.write(folder, defaults))
 
-            // Cross-menu opens in shipped kits menus address each other by full namespace id.
+            // Cross-menu opens in shipped kits menus address each other by full namespace id, and kits.conf claims /kit and /kits.
+            assertTrue("commands = [\"kit\", \"kits\"]" in defaults.getValue("kits"))
             assertTrue("menu = \"kits:kitpreview\"" in defaults.getValue("kits"))
             assertTrue("menu = \"kits:kiteditor\"" in defaults.getValue("kits"))
             assertTrue("menu = \"kits:kits\"" in defaults.getValue("kitpreview"))
