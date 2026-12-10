@@ -24,9 +24,9 @@ XaliMenu loads extension jars from `plugins/XaliMenu/extensions/` in the same wa
 
 | Requirement | Version | Notes |
 |---|---|---|
-| Server | Paper or Folia 26.x | Folia servers require a Folia-compatible build of the target plugin. |
+| Server | [Paper](https://papermc.io/downloads/paper) or [Folia](https://papermc.io/software/folia) 26.x | Folia servers require a Folia-compatible build of the target plugin. |
 | Java | Java 25 | Matches the Paper/Folia 26.x and XaliMenu runtime. |
-| XaliMenu | 0.8.0+ (0.12.0+ recommended) | 0.8.0+ adds shipped menu folders; 0.12.0+ loads extensions before command registration so shipped menu commands register at startup. |
+| [XaliMenu](https://wiki.xalitoria.com/xali-menu/) | 0.8.0+ (0.12.0+ recommended) | 0.8.0+ adds shipped menu folders; 0.12.0+ loads extensions before command registration so shipped menu commands register at startup. |
 | Target plugin | Varies | `essentials` requires EssentialsX 2.21.2 or newer (tested on 2.22). |
 
 ## Quick Start
@@ -90,3 +90,9 @@ catalog {
 | [EssentialsX Extension](EssentialsX-Extension) | Copy-pasteable HOCON snippets and complete reference for the `essentials` and `kits` extensions. |
 | [Development](Development) | Repository layout, adding a submodule, `compileOnly` rules, classloading isolation, shipped menus, and tests. |
 | [Troubleshooting](Troubleshooting) | Cause-and-fix recipes for common install, permission, menu, and developer errors. |
+
+## External Resources
+
+- **Web Editor**: [menu.xali.to](https://menu.xali.to) (edit bundled extension menus live)
+- **GitHub**: [Xalitoria/xali-menu-ext](https://github.com/Xalitoria/xali-menu-ext) ([Releases](https://github.com/Xalitoria/xali-menu-ext/releases), [Issues](https://github.com/Xalitoria/xali-menu-ext/issues), [License](https://github.com/Xalitoria/xali-menu-ext/blob/main/LICENSE))
+- **Documentation**: [XaliMenu Extensions Guide](https://wiki.xalitoria.com/xali-menu/extensions/), [EssentialsX Downloads & Wiki](https://essentialsx.net/wiki/Home.html), [HOCON Specification](https://github.com/lightbend/config/blob/main/HOCON.md)

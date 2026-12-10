@@ -6,9 +6,9 @@ This page covers requirements, installing extension jars, reloading, customizing
 
 | Component | Version | Notes |
 |---|---|---|
-| Paper or Folia | 26.x | All extensions are Folia-safe. Folia servers require a Folia-compatible build of the target plugin. |
+| [Paper](https://papermc.io/downloads/paper) or [Folia](https://papermc.io/software/folia) | 26.x | All extensions are Folia-safe. Folia servers require a Folia-compatible build of the target plugin. |
 | Java | 25 | Required by Paper/Folia 26.x and XaliMenu. |
-| XaliMenu | 0.8.0+ (0.12.0+ recommended) | 0.8.0+ adds `ExtensionContext.registerMenuFolder`; 0.12.0+ loads extensions before Brigadier command registration so commands (`/kit`, `/kits`, `/kitpreview`, `/kiteditor`) register cleanly at startup. |
+| [XaliMenu](https://wiki.xalitoria.com/xali-menu/) | 0.8.0+ (0.12.0+ recommended) | 0.8.0+ adds `ExtensionContext.registerMenuFolder`; 0.12.0+ loads extensions before Brigadier command registration so commands (`/kit`, `/kits`, `/kitpreview`, `/kiteditor`) register cleanly at startup. |
 | Target plugin | Required | Extensions wait until their target plugin enables (such as `Essentials`) and unregister automatically if it disables. |
 
 The `essentials` jar is compiled against EssentialsX 2.21.2 (`net.essentialsx:EssentialsX` and `net.essentialsx:BaseProviders`) and tested on EssentialsX 2.22.
