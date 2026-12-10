@@ -7,10 +7,10 @@ This page explains how `xali-menu-ext` is structured, how to add a new extension
 `xali-menu-ext` uses Xali's compact source layout (`kotlin/`, `java/`, `resources/`, `test/` directly inside each submodule rather than `src/main/...`):
 
 ```text
-menu-ext/
+xali-menu-ext/
 ├── build.gradle.kts                     # Sets subproject group ("mc.xalitoria.menuext") & version
-├── settings.gradle.kts                  # Standalone Gradle build settings (ignored inside workspace)
-├── gradle.properties                    # Kotlin version & Gradle flags (synced from workspace template)
+├── settings.gradle.kts                  # Gradle build settings (resolves xali-gradle & catalog)
+├── gradle.properties                    # Kotlin version & Gradle flags
 └── essentials/
     ├── build.gradle.kts                 # compileOnly deps + JUnit 5 test config
     ├── java/mc/xalitoria/menuext/essentials/
@@ -34,7 +34,7 @@ Every submodule builds one jar targeting `plugins/XaliMenu/extensions/`. Nothing
 
 1. Create a new directory named after the target plugin (for example, `towny/`).
 2. Add a `build.gradle.kts` declaring only `compileOnly` dependencies for runtime APIs and `testImplementation` for unit tests.
-3. Register the submodule in both [`menu-ext/settings.gradle.kts`](https://github.com/Xalitoria/xali-menu-ext/blob/main/settings.gradle.kts) (`include("towny")`) and the workspace root's `settings.gradle.kts` (`include(":menu-ext:towny")`).
+3. Register the submodule in [`settings.gradle.kts`](https://github.com/Xalitoria/xali-menu-ext/blob/main/settings.gradle.kts) (`include("towny")`).
 4. Add one or more `MenuExtension` classes under `kotlin/` or `java/`. A single jar may hold multiple `MenuExtension` subclasses—XaliMenu discovers each one automatically.
 5. Add unit tests verifying classloading without the target plugin present and verifying every registered name and shipped menu.
 
@@ -116,7 +116,7 @@ private object ExampleSupport {
 }
 ```
 
-Key API rules to follow (see also [XaliMenu Wiki — Extensions](https://github.com/Xalitoria/xali-menu/wiki/Extensions)):
+Key API rules to follow (see also [XaliMenu — Extensions](https://wiki.xalitoria.com/xali-menu/extensions/)):
 
 - **Always call `ctx.parse(...)` on dynamic settings** — `Settings` returns raw text from the `.conf` file. Catalog placeholders (`{name}`, `{slot}`), menu `args`, and PlaceholderAPI placeholders are not expanded until you call `ctx.parse(...)` at execution time.
 - **Abort instead of throwing on expected denials** — Call `ctx.abort()` when an action fails (missing permission, insufficient balance, invalid target) so subsequent actions in the same click list (such as `{ type = "refresh" }` or item payouts) do not run.
@@ -154,13 +154,7 @@ See [`ShippedMenus.kt`](https://github.com/Xalitoria/xali-menu-ext/blob/main/ess
 Run the JUnit 5 suite without starting a server:
 
 ```console
-user $ scripts/xali test menu-ext
-```
-
-Or with Gradle from the workspace root (or inside a standalone checkout):
-
-```console
-user $ ./gradlew :menu-ext:test
+user $ ./gradlew test
 ```
 
 `EssentialsExtensionsTest` verifies:
@@ -174,12 +168,12 @@ user $ ./gradlew :menu-ext:test
 
 End-to-end tests run against a real Folia server driven by Mineflayer bots in [`essentials/live/bot/`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/live/bot/kits.js).
 
-Prerequisites: Node.js/npm, a working `JAVA_HOME` (JDK 25), a dev server in `run/folia`, and a Folia-compatible EssentialsX jar.
+Prerequisites: Node.js/npm, a working `JAVA_HOME` (JDK 25), a checkout of [xali-menu](https://github.com/Xalitoria/xali-menu) (for its `live/` harness scripts), and a Folia-compatible EssentialsX jar.
 
 1. Build the extension jar first:
 
    ```console
-   user $ scripts/xali build menu-ext --jar
+   user $ ./gradlew build
    ```
 
 2. Set up the live test server with `XM_ESSENTIALS`:

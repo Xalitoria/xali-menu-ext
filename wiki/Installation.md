@@ -83,25 +83,7 @@ XaliMenu closes unloaded extension classloaders five minutes after retirement so
 
 ## Building from Source
 
-### Inside the Xali Workspace
-
-From the root of the Xali multi-repo workspace, build the extension jars with `scripts/xali`:
-
-```console
-user $ scripts/xali build menu-ext --jar
-```
-
-Or invoke Gradle directly from the workspace root:
-
-```console
-user $ ./gradlew :menu-ext:build
-```
-
-The built jar lands in `build/libs/menu-ext/xali-menu-ext-essentials-<version>.jar` (and the newest copy is synced to `build/dist/`).
-
-### Standalone Repository Build
-
-You can build `xali-menu-ext` standalone outside the workspace. Its [`settings.gradle.kts`](https://github.com/Xalitoria/xali-menu-ext/blob/main/settings.gradle.kts) resolves the `mc.xalitoria.conventions` plugin, `mc.xalitoria:xali-catalog`, and `net.xalitoria.menu:api` from `https://maven.xali.host/releases` (and `mavenLocal()` as a fallback):
+`xali-menu-ext` builds standalone with the repository Gradle wrapper. Its [`settings.gradle.kts`](https://github.com/Xalitoria/xali-menu-ext/blob/main/settings.gradle.kts) resolves the `mc.xalitoria.conventions` plugin, `mc.xalitoria:xali-catalog`, and `net.xalitoria.menu:api` from `https://maven.xali.host/releases` (and `mavenLocal()` as a fallback):
 
 ```console
 user $ git clone https://github.com/Xalitoria/xali-menu-ext.git
