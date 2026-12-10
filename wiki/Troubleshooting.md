@@ -110,7 +110,6 @@ Grant standard player kit permissions with LuckPerms:
 Hide unpermitted kits in `/kits` instead of showing `Status: Locked`, then run `/xmenu reload`:
 
 **File:** `plugins/XaliMenu/extensions/kits/menus/kits.conf`
-
 ```hocon
 pages {
   catalog { type = "kits:kits", usable = true }

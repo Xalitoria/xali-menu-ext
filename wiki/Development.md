@@ -47,8 +47,9 @@ Extension jars must contain only the extension's own classes and bundled `.conf`
 - The Kotlin runtime (shared from XaliMenu's classloader)
 - The target plugin (loaded by the server)
 
-**File:** [`essentials/build.gradle.kts`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/build.gradle.kts)
+Source: [essentials/build.gradle.kts](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/build.gradle.kts)
 
+**File:** `essentials/build.gradle.kts`
 ```kotlin
 dependencies {
     compileOnly(libs.xali.menu.api)
@@ -76,7 +77,6 @@ tasks.test {
 Extend `net.xalitoria.menu.MenuExtension` as a Kotlin `object` or a public Java class with a public no-arg constructor:
 
 **File:** `example/kotlin/mc/xalitoria/menuext/example/ExampleExtension.kt`
-
 ```kotlin
 package mc.xalitoria.menuext.example
 

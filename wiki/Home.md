@@ -58,9 +58,35 @@ On first load, missing default `.conf` files are written to `plugins/XaliMenu/ex
 > [!NOTE]
 > EssentialsX does not grant `essentials.kit` to default players. Grant `essentials.kit` and `essentials.kits.<name>` in your permissions plugin if players should use `/kits`.
 
-## Wiki Pages
+## Quick Example
 
-- [Installation](Installation) — Requirements, installation, reloading, customizing shipped menus, updating, removing, and building from source.
-- [EssentialsX Extension](EssentialsX-Extension) — Copy-pasteable HOCON snippets and complete reference for the `essentials` and `kits` extensions.
-- [Development](Development) — Repository layout, adding a submodule, `compileOnly` rules, classloading isolation, shipped menus, and tests.
-- [Troubleshooting](Troubleshooting) — Problem and fix entries for common install, permission, menu, and developer errors.
+Once `xali-menu-ext-essentials-<version>.jar` is loaded, any XaliMenu file can use `essentials:*` and `kits:*` actions, conditions, and catalogs directly:
+
+**File:** `plugins/XaliMenu/menus/warps-quick.conf`
+```hocon
+title = "&8Server Warps"
+size = 27
+commands = ["warpsmenu"]
+catalog {
+    type = "essentials:warps"
+    slots = [10, 11, 12, 13, 14, 15, 16]
+    template {
+        material = "ender_pearl"
+        name = "&b{name}"
+        lore = ["&7Click to warp to &f{name}&7."]
+        click.any.actions = [
+            { type = "essentials:warp", warp = "{name}" }
+            { type = "close" }
+        ]
+    }
+}
+```
+
+## Documentation
+
+| Page | Covers |
+|---|---|
+| [Installation](Installation) | Requirements, installation, live reloading, customizing shipped menus, updating, and building from source. |
+| [EssentialsX Extension](EssentialsX-Extension) | Copy-pasteable HOCON snippets and complete reference for the `essentials` and `kits` extensions. |
+| [Development](Development) | Repository layout, adding a submodule, `compileOnly` rules, classloading isolation, shipped menus, and tests. |
+| [Troubleshooting](Troubleshooting) | Cause-and-fix recipes for common install, permission, menu, and developer errors. |

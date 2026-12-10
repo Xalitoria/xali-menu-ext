@@ -23,7 +23,6 @@ Copy these snippets into `.conf` files under `plugins/XaliMenu/menus/` and run `
 Add a clickable warp button inside any menu's `items { ... }` block:
 
 **File:** `plugins/XaliMenu/menus/hub.conf`
-
 ```hocon
 items {
   spawn {
@@ -48,7 +47,6 @@ items {
 A hub button that opens the built-in homes list (`essentials:esh`) only when the player has at least one home:
 
 **File:** `plugins/XaliMenu/menus/hub.conf`
-
 ```hocon
 items {
   homes {
@@ -69,7 +67,6 @@ items {
 A standalone paged homes menu with left-click teleport and right-click delete:
 
 **File:** `plugins/XaliMenu/menus/my-homes.conf`
-
 ```hocon
 title = "&8Homes &7({page}/{pages})"
 size = 27
@@ -112,7 +109,6 @@ pages {
 Display a specific kit (here `tools`) using its first real item as the icon, prepend cooldown and item count with `kits:kit-info`, list items with `kits:kit-preview`, claim on left-click, and open `kits:kitpreview` on right-click:
 
 **File:** `plugins/XaliMenu/menus/hub.conf`
-
 ```hocon
 items {
   starter-kit {
@@ -316,8 +312,9 @@ Extracted on first load to `plugins/XaliMenu/extensions/kits/menus/` and `plugin
 
 ### Excerpts from Shipped Menus
 
-**File:** [`essentials/resources/menus/kits/kits.conf`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/kits/kits.conf)
+Source: [essentials/resources/menus/kits/kits.conf](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/kits/kits.conf)
 
+**File:** `essentials/resources/menus/kits/kits.conf`
 ```hocon
 title = "&8Kits &7({page}/{pages})"
 size = 45
@@ -363,8 +360,9 @@ pages {
 }
 ```
 
-**File:** [`essentials/resources/menus/kits/kitpreview.conf`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/kits/kitpreview.conf)
+Source: [essentials/resources/menus/kits/kitpreview.conf](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/kits/kitpreview.conf)
 
+**File:** `essentials/resources/menus/kits/kitpreview.conf`
 ```hocon
 title = "&8Kit Preview: &e{kit}"
 size = 45
@@ -395,8 +393,9 @@ pages {
 }
 ```
 
-**File:** [`essentials/resources/menus/kits/kiteditor.conf`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/kits/kiteditor.conf)
+Source: [essentials/resources/menus/kits/kiteditor.conf](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/kits/kiteditor.conf)
 
+**File:** `essentials/resources/menus/kits/kiteditor.conf`
 ```hocon
 pages {
   catalog { type = "kits:items", kit = "{kit}", mode = "editor" }
@@ -443,8 +442,9 @@ items {
 }
 ```
 
-**File:** [`essentials/resources/menus/essentials/esh.conf`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/essentials/esh.conf)
+Source: [essentials/resources/menus/essentials/esh.conf](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/essentials/esh.conf)
 
+**File:** `essentials/resources/menus/essentials/esh.conf`
 ```hocon
 title = "Homes"
 size = 27
@@ -464,8 +464,9 @@ pages {
 }
 ```
 
-**File:** [`essentials/resources/menus/essentials/esk.conf`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/essentials/esk.conf)
+Source: [essentials/resources/menus/essentials/esk.conf](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/resources/menus/essentials/esk.conf)
 
+**File:** `essentials/resources/menus/essentials/esk.conf`
 ```hocon
 title = "Kits"
 size = 27
