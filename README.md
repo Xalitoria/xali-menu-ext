@@ -128,3 +128,7 @@ ships its own menus), and `node /tmp/xm-live/bot/kits.js` and `bot/essentials.js
 
 - [XaliMenu](../menu/README.md), its [extensions](../menu/README.md#extensions) and [`CONTRIBUTING.md`](../menu/CONTRIBUTING.md)
 - [Workspace README](../README.md)
+
+## License
+
+Copyright (C) 2026 Xalitoria. Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), see [`LICENSE`](LICENSE).
