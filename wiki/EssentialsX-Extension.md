@@ -1,6 +1,6 @@
 # EssentialsX Extension
 
-The `essentials` jar (`xali-menu-ext-essentials-<version>.jar`) bundles two independent XaliMenu extensions (both version `1.1.0`). Both require **EssentialsX**:
+Build custom warp, home, and kit GUIs — or use the ready-made menus right out of the box. The `essentials` jar (`xali-menu-ext-essentials-<version>.jar`) bundles two independent XaliMenu extensions (both extension version `1.1.0`), and both require **EssentialsX**:
 
 | Extension ID | Scope |
 |---|---|
@@ -10,17 +10,17 @@ The `essentials` jar (`xali-menu-ext-essentials-<version>.jar`) bundles two inde
 Splitting the jar into two extensions keeps names clean (`essentials:*` vs. `kits:*`) and lets you keep or edit only the menus you want.
 
 > [!TIP]
-> Every action follows EssentialsX's own rules — permissions, cooldowns, economy fees, home limits, world teleport permissions, jail blocks, and EssentialsX's localized messages. Catalogs and conditions check state silently so opening or refreshing a menu never spams chat.
+> Every action follows EssentialsX's own rules — permissions, cooldowns, economy fees, home limits, world teleport permissions, jail blocks, and EssentialsX's own messages. Catalogs and conditions check state quietly so opening or refreshing a menu never spams chat.
 
 ## Custom Menu Examples
 
-Copy any of these examples into `.conf` files under `plugins/XaliMenu/menus/` and run `/xmenu reload`.
+Copy any of these examples into its own `.conf` file under `plugins/XaliMenu/menus/` (or merge their `spawn`, `homes`, and `starter-kit` entries into one `items { ... }` block) and run `/xmenu reload`.
 
 ### Custom Warp Button
 
-Add a clickable warp button inside any menu's `items { ... }` block:
+Add a clickable warp button inside a menu's `items { ... }` block:
 
-**File:** `plugins/XaliMenu/menus/hub.conf`
+**File:** `plugins/XaliMenu/menus/warps-hub.conf`
 ```hocon
 title = "&8Server Hub"
 size = 27
@@ -46,7 +46,7 @@ items {
 
 A hub button that opens the built-in homes menu (`essentials:esh`) only when the player has at least one home:
 
-**File:** `plugins/XaliMenu/menus/hub.conf`
+**File:** `plugins/XaliMenu/menus/homes-hub.conf`
 ```hocon
 title = "&8Server Hub"
 size = 27
@@ -110,7 +110,7 @@ pages {
 
 This example shows a kit (here `tools`) using its first real item as the icon. It adds cooldown and item counts with `kits:kit-info`, lists items with `kits:kit-preview`, claims on left-click, and opens `kits:kitpreview` on right-click:
 
-**File:** `plugins/XaliMenu/menus/hub.conf`
+**File:** `plugins/XaliMenu/menus/kits-hub.conf`
 ```hocon
 title = "&8Server Hub"
 size = 27
@@ -159,27 +159,34 @@ Right-click to preview items
 
 ### Catalogs (`essentials:*`)
 
-Use inside `pages { catalog { ... } }`. Entries are sorted alphabetically by `name`.
+A **catalog** is a dynamic list that fills menu pages inside `pages { catalog { ... } }`. Entries are sorted alphabetically by `name`.
 
 | Catalog | Settings | Placeholders | Behavior |
 |---|---|---|---|
-| `essentials:warps` | `usable` (boolean, default `true`) | `{name}`, `{world}`, `{x}`, `{y}`, `{z}` | When `usable = true` and `per-warp-permission` is enabled in EssentialsX, hides warps without `essentials.warps.<name>`. Skips warps in unloaded worlds. |
-| `essentials:homes` | None | `{name}`, `{world}`, `{x}`, `{y}`, `{z}` | Lists all homes belonging to the viewer. Skips homes in unloaded worlds. |
-| `essentials:kits` | `usable` (boolean, default `true`) | `{name}`, `{ready}`, `{wait}` | Empty if the viewer lacks `essentials.kit`. When `usable = true`, hides kits without `essentials.kits.<name>`. `{ready}` is `"true"` or `"false"`; `{wait}` is remaining cooldown seconds (`0` when ready or unusable). |
+| `essentials:warps` | `usable` (boolean, default `true`) | `{name}`, `{world}`, `{x}`, `{y}`, `{z}` | When `usable = true` and `per-warp-permission` is on in EssentialsX, hides warps without `essentials.warps.<name>`. Skips warps in unloaded worlds. |
+| `essentials:homes` | None | `{name}`, `{world}`, `{x}`, `{y}`, `{z}` | Lists all homes owned by the player. Skips homes in unloaded worlds. |
+| `essentials:kits` | `usable` (boolean, default `true`) | `{name}`, `{ready}`, `{wait}` | Empty if the player lacks `essentials.kit`. When `usable = true`, hides kits without `essentials.kits.<name>`. `{ready}` is `"true"` or `"false"`; `{wait}` is remaining cooldown seconds (`0` when ready or unusable). |
 
 ### Conditions (`essentials:*`)
 
-Use inside `open.require`, `view.require`, or `click.<button>.require.require`.
+A **condition** is a yes/no check. Use conditions in `open.require` (before opening a menu), `view.require` (whether a button shows up), or `click.<button>.require.require` (before a click runs). In click rules, the outer `require` is the rule block and the inner `require` holds the list of checks:
+
+```hocon
+click.left {
+  require.require = [{ condition { type = "essentials:home" } }]
+  actions = [{ type = "essentials:home" }]
+}
+```
 
 | Condition | Settings | Behavior |
 |---|---|---|
-| `essentials:state` | `is` (required): `afk`, `god`, `vanished`, `muted`, or `jailed` | Passes when the viewer currently has that state. Invalid values fail menu validation. |
-| `essentials:home` | `name` (optional, placeholders supported) | Without `name`: passes if the viewer has at least one home. With `name`: passes if the viewer has a home with that name (case-insensitive). |
-| `essentials:kit` | `name` (required, placeholders supported) | Passes when the kit exists, the viewer has `essentials.kit` and `essentials.kits.<name>`, and its cooldown is ready. |
+| `essentials:state` | `is` (required): `afk`, `god`, `vanished`, `muted`, or `jailed` | Passes when the player currently has that state. Bad values fail menu validation. |
+| `essentials:home` | `name` (optional, placeholders supported) | Without `name`: passes if the player has at least one home. With `name`: passes if the player has a home with that name (capital letters don't matter). |
+| `essentials:kit` | `name` (required, placeholders supported) | Passes when the kit exists, the player has `essentials.kit` and `essentials.kits.<name>`, and its cooldown is ready. |
 
 ### Actions (`essentials:*`)
 
-Every `essentials:*` action aborts the rest of the click list if the player is offline or dead, or if EssentialsX is unavailable. It also aborts when the player is jailed (except `essentials:afk`), lacks permission, or EssentialsX rejects the action.
+An **action** runs when a player clicks a button. Every `essentials:*` action stops the rest of the click list if the player is offline or dead, or if EssentialsX is not loaded. It also stops if the player is jailed (except `essentials:afk`), lacks permission, or EssentialsX blocks the action.
 
 | Action | Settings | Permission | Behavior |
 |---|---|---|---|
@@ -187,7 +194,7 @@ Every `essentials:*` action aborts the rest of the click list if the player is o
 | `essentials:home` | `name` (optional, default `"home"`) | `essentials.home` (+ `essentials.worlds.<world>` if world home permissions are on) | Teleports to the named home using EssentialsX's fees and home teleport message. |
 | `essentials:sethome` | `name` (optional, default `"home"`) | `essentials.sethome` (+ `.multiple` / `.unlimited` for extra homes) | Allows only `[A-Za-z0-9_-]+` and **rejects `"bed"`**, checks home limits, charges any fee, and saves the home. |
 | `essentials:delhome` | `name` (optional, default `"home"`) | `essentials.delhome` | Deletes the named home and replies with EssentialsX's delete message. |
-| `essentials:kit` | `name` (required) | `essentials.kit` + `essentials.kits.<name>` | Checks permission, cooldown, and cost; lets other plugins cancel the claim; charges cost before setting cooldown; gives items; sends EssentialsX's kit messages. |
+| `essentials:kit` | `name` (required) | `essentials.kit` + `essentials.kits.<name>` | Checks permission, cooldown, and cost; lets other plugins cancel the claim; charges cost before starting the cooldown; gives items; sends EssentialsX's kit messages. |
 | `essentials:back` | None | `essentials.back` (+ `essentials.back.into.<world>`, plus `essentials.worlds.<world>` if world teleport permissions are on) | Teleports to the player's `/back` location with EssentialsX's fee rules. |
 | `essentials:afk` | None | `essentials.afk` | Toggles AFK status. Allowed even while jailed. |
 
@@ -195,7 +202,7 @@ Every `essentials:*` action aborts the rest of the click list if the player is o
 
 | Property | Settings | Behavior |
 |---|---|---|
-| `essentials:kit-preview` | `kit` (required), `prefix` (optional, default `"&7- "`) | Requires **`essentials.kits.<kit>`** to display lines. Appends one clean `<prefix><material> x<amount>` line per item (skipping `/command` and currency lines, and decoding saved custom items automatically). Fixed kit names (without `{` or `%`) are checked by `/xmenu validate`. |
+| `essentials:kit-preview` | `kit` (required), `prefix` (optional, default `"&7- "`) | Requires **`essentials.kits.<kit>`** to show lines. Adds one clean `<prefix><material> x<amount>` line per item (skipping `/command` and money lines, and reading saved custom items automatically). Fixed kit names (without `{` or `%`) are checked by `/xmenu validate`. |
 
 ## The `kits` Extension
 
@@ -205,7 +212,7 @@ Adds a full kit selector GUI, exact-item kit previews, and an in-game kit editor
 
 #### `kits:kits`
 
-Lists configured kits alphabetically. Empty if the viewer lacks `essentials.kit`.
+Lists configured kits alphabetically. Empty if the player lacks `essentials.kit`.
 
 - **Settings**: `usable` (boolean, default `false`). Set `true` to hide kits without `essentials.kits.<name>`; keep `false` to show them with `Status: Locked`.
 - **Placeholders**:
@@ -234,7 +241,7 @@ Lists every parsed item inside a kit.
 
 ### Item Source (`kits:<kit>/<slot>`)
 
-Use `material = "kits:<kit>/<slot>"` (or `material = "{icon}"` from `kits:kits`) to show the exact item EssentialsX gives for that entry — including enchantments (respecting `allow-unsafe-enchantments`), custom names, lore, dyed armor, fireworks, and saved custom items.
+Use `material = "kits:<kit>/<slot>"` (or `material = "{icon}"` from `kits:kits`) to show the exact item EssentialsX gives for that slot — including enchantments (respecting `allow-unsafe-enchantments`), custom names, lore, dyed armor, fireworks, and saved custom items.
 
 > [!NOTE]
 > `kits:<kit>/<slot>` strips custom plugin data tags from preview items — including items inside shulker boxes, containers, and bundles — so display icons never carry live plugin data.
@@ -243,15 +250,15 @@ Use `material = "kits:<kit>/<slot>"` (or `material = "{icon}"` from `kits:kits`)
 
 | Condition | Settings | Behavior |
 |---|---|---|
-| `kits:authorized` | `node` (required) | Passes when the viewer has the given EssentialsX permission node. |
+| `kits:authorized` | `node` (required) | Passes when the player has the given EssentialsX permission node. |
 | `kits:exists` | `name` (required), `permitted` (optional boolean, default `false`) | Passes when a matching kit exists. When `permitted = true`, also requires `essentials.kits.<name>`. |
-| `kits:ready` | `name` (required) | Passes when the kit exists, the viewer has `essentials.kit` and `essentials.kits.<name>`, and its cooldown is ready. |
+| `kits:ready` | `name` (required) | Passes when the kit exists, the player has `essentials.kit` and `essentials.kits.<name>`, and its cooldown is ready. |
 
 ### Actions (`kits:*`)
 
 | Action | Settings | Permissions | Behavior |
 |---|---|---|---|
-| `kits:claim` | `kit` (required) | `essentials.kit` + `essentials.kits.<kit>` | Claims the kit using EssentialsX's full permission, cooldown, cost, and claim checks (charging cost before starting the cooldown). Aborts on failure or if jailed or dead. |
+| `kits:claim` | `kit` (required) | `essentials.kit` + `essentials.kits.<kit>` | Claims the kit using EssentialsX's full permission, cooldown, cost, and claim checks (charging cost before starting the cooldown). Stops on failure or if jailed or dead. |
 | `kits:create` | `kit` (required), `delay` (optional, default `0`, `>= -1`) | `essentials.createkit` | Trims spaces and converts the name to lowercase, checks `[a-z0-9_-]+`, rejects duplicate names, and creates an empty kit. |
 | `kits:add-held` | `kit` (required) | `essentials.createkit` + `essentials.kits.<kit>` | Saves a copy of your held item into the kit and refreshes the menu. |
 | `kits:import-inventory` | `kit` (required) | `essentials.createkit` + `essentials.kits.<kit>` | Replaces kit items with everything in your inventory (keeping slot numbers) while keeping existing `/command` and currency lines intact. |
@@ -261,7 +268,7 @@ Use `material = "kits:<kit>/<slot>"` (or `material = "{icon}"` from `kits:kits`)
 | `kits:delete` | `kit` (required) | `essentials.delkit` + `essentials.kits.<kit>` | Permanently deletes the kit, matching `/delkit`. |
 
 > [!NOTE]
-> Editing actions (`add-held`, `import-inventory`, `remove-item`, `set-delay`) verify that the kit's existing items can be read before saving. If a kit has broken YAML, it is left untouched and the action aborts safely.
+> Editing actions (`add-held`, `import-inventory`, `remove-item`, `set-delay`) verify that the kit's existing items can be read before saving. If a kit has broken YAML, it is left untouched and the action stops safely.
 
 ### Item Properties (`kits:*`)
 
@@ -295,7 +302,7 @@ Both extensions use EssentialsX's own permissions:
 | `essentials.kit` | Opening `/kit` or `/kits`, viewing `kits:kits` / `essentials:kits`, and claiming kits. Not granted to default players by EssentialsX. |
 | `essentials.kits.<name>` | Claiming kit `<name>`, previewing it (`/kitpreview`, `kits:items`, `kits:kit-info`, `kits:kit-preview`, `essentials:kit-preview`), seeing it when `usable = true`, editing it, or deleting it. |
 | `essentials.showkit` | Opening `/kitpreview` (`/showkit`, `/kitshow`, `/preview`) and viewing `kits:items` in `preview` mode (in addition to `essentials.kits.<name>`). |
-| `essentials.createkit` | Creating kits, opening `/kiteditor` (`/editkit`, `/kitedit`), shift-clicking a kit in `/kits`, editing items, and changing delays. |
+| `essentials.createkit` | Creating kits, opening `/kiteditor` (`/editkit`, `/kitedit`), shift-clicking a kit in `/kits` (or clicking **Edit Kit** inside `/kitpreview`), editing items, and changing delays. |
 | `essentials.delkit` | Deleting kits in `/kiteditor` (also requires `essentials.kits.<name>`). |
 | `essentials.warp`, `essentials.warps.<name>` | Using `essentials:warp` and viewing entries in `essentials:warps`. |
 | `essentials.home`, `essentials.sethome`, `essentials.sethome.multiple`, `essentials.sethome.multiple.unlimited`, `essentials.delhome` | Home teleporting, saving, limits, and deleting. |
@@ -304,7 +311,7 @@ Both extensions use EssentialsX's own permissions:
 
 ### EssentialsX Fallback Commands
 
-Shipped menus never replace EssentialsX's `e`-prefixed commands. `/ekit`, `/ekits`, `/eshowkit`, `/ecreatekit`, and `/edelkit` always remain available.
+Shipped menus never replace EssentialsX's own `e`-prefixed commands. `/ekit`, `/ekits`, `/eshowkit`, `/ecreatekit`, and `/edelkit` always remain available.
 
 ## Shipped Menus
 
@@ -312,13 +319,13 @@ Extracted on first load to `plugins/XaliMenu/extensions/kits/menus/` and `plugin
 
 | Menu ID | File | Commands | Description |
 |---|---|---|---|
-| `kits:kits` | `kits.conf` | `/kit`, `/kits` | 45-slot kit selector. Left-click claims + refreshes; right-click opens `kits:kitpreview`; shift-left opens `kits:kiteditor` (`essentials.createkit`); emerald creates a new kit and opens the editor. |
-| `kits:kitpreview` | `kitpreview.conf` | `/kitpreview`, `/showkit`, `/kitshow`, `/preview` | 45-slot exact-item preview for `<kit>` with `@kits:preview-usable` tab completion, `kits:exists` (`permitted = true`), dynamic Claim Kit (`kits:ready`), Back, and Edit Kit (`essentials.createkit`). |
+| `kits:kits` | `kits.conf` | `/kit`, `/kits` | 45-slot kit selector. Left-click claims + refreshes; right-click opens `kits:kitpreview`; shift-left opens `kits:kiteditor` (`essentials.createkit`; players on Bedrock can also open the editor via the **Edit Kit** button inside `/kitpreview`); emerald creates a new kit and opens the editor. |
+| `kits:kitpreview` | `kitpreview.conf` | `/kitpreview`, `/showkit`, `/kitshow`, `/preview` | 45-slot exact-item preview for `<kit>` with `@kits:preview-usable` tab completion, `kits:exists` (`permitted = true`), dynamic Claim Kit (`kits:ready`), Back, and **Edit Kit** (`essentials.createkit`). |
 | `kits:kiteditor` | `kiteditor.conf` | `/kiteditor`, `/editkit`, `/kitedit` | 45-slot kit editor for `<kit>` with `@kits:editor` completion. Left-click copies item; right-click removes item. Footer: Back, Add Held Item, Import Inventory, Kit Delay (`kits:kit-info`), Preview Kit, Delete Kit, Close. |
-| `essentials:es` | `es.conf` | `/xes` | 9-slot hub showing `sethome`, `home`, `back`, `afk`, `kit`, and `state`/`home`/`kit` conditions. |
-| `essentials:esw` | `esw.conf` | `/xesw` | 27-slot paged warp list (`essentials:warps`); left-click warps and closes. |
-| `essentials:esh` | `esh.conf` | `/xesh` | 27-slot paged home list (`essentials:homes`); left-click teleports and closes, right-click deletes. |
-| `essentials:esk` | `esk.conf` | `/xesk` | 27-slot paged kit list (`essentials:kits`) using `essentials:kit-preview` text lore. |
+| `essentials:es` | `es.conf` | `/xes` | Minimal 9-slot starter hub showing `sethome`, `home`, `back`, `afk`, `kit`, and `state`/`home`/`kit` conditions. |
+| `essentials:esw` | `esw.conf` | `/xesw` | Minimal 27-slot starter warp list (`essentials:warps`); left-click warps and closes. |
+| `essentials:esh` | `esh.conf` | `/xesh` | Minimal 27-slot starter home list (`essentials:homes`); left-click teleports and closes, right-click deletes. |
+| `essentials:esk` | `esk.conf` | `/xesk` | Minimal 27-slot starter kit list (`essentials:kits`) using `essentials:kit-preview` text lore. |
 
 ### Excerpts From Shipped Menus
 
@@ -370,6 +377,9 @@ pages {
 }
 # ... items { ... } omitted
 ```
+
+> [!TIP]
+> Shift-left-clicking in `/kits` opens the kit editor on Java Edition. Players who cannot shift-click (especially on **Bedrock**) can open the kit editor using the **Edit Kit** button inside `/kitpreview` instead!
 
 **File:** `essentials/resources/menus/kits/kitpreview.conf`
 ```hocon
@@ -473,6 +483,8 @@ items {
   # ... preview, next, delete, close omitted
 }
 ```
+
+`esh.conf` and `esk.conf` are **minimal starter/reference menus** (using plain stone icons) meant to show how `essentials:homes` and `essentials:kits` work so you can style them however you like:
 
 **File:** `essentials/resources/menus/essentials/esh.conf`
 ```hocon

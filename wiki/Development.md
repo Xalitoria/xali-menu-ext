@@ -1,6 +1,6 @@
 # Development
 
-This page covers the `xali-menu-ext` project layout, adding an extension submodule, `compileOnly` rules, classloading isolation, bundling default menus, and running unit and live tests.
+Build your own XaliMenu extension or contribute a new module to `xali-menu-ext`. This guide covers the project layout, adding a submodule, `compileOnly` rules, classloading isolation, bundling default menus, and running tests.
 
 ## Repository Layout
 
@@ -40,7 +40,7 @@ Each submodule builds a single thin jar for `plugins/XaliMenu/extensions/`. No s
 
 ## Dependency Rules (`compileOnly`)
 
-Extension jars must hold only your extension's own classes and default `.conf` files. Never shade:
+Extension jars must hold only your extension's own classes and default `.conf` files. Never bundle (shade) libraries that the server or XaliMenu already provides:
 
 - `libs.xali.menu.api` (provided by XaliMenu)
 - `libs.folia.api` or Paper API (provided by the server)
@@ -68,7 +68,7 @@ tasks.test {
 ```
 
 > [!NOTE]
-> If an extension bundles a small third-party library not installed on the server, list each `MenuExtension` class in `resources/META-INF/services/net.xalitoria.menu.MenuExtension` (one fully qualified name per line). When present, XaliMenu loads only the listed classes instead of scanning every `.class` entry in the jar.
+> If an extension bundles a small third-party library not installed on the server, list each `MenuExtension` class in `resources/META-INF/services/net.xalitoria.menu.MenuExtension` using the full class name including its package (for example, `mc.xalitoria.menuext.towny.TownyExtension`), one per line. When present, XaliMenu loads only the listed classes instead of scanning every `.class` file in the jar.
 
 ## Implementing `MenuExtension`
 
@@ -87,7 +87,7 @@ import net.xalitoria.menu.MenuExtension
 
 object ExampleExtension : MenuExtension() {
     override val identifier = "example"          // Lowercase [a-z0-9_.-], unique
-    override val author = "xalitoria"
+    override val author = "Xalitoria"
     override val version = "1.0.0"
     override val requiredPlugins = listOf("ExamplePlugin")
 
@@ -150,7 +150,7 @@ import net.xalitoria.menu.MenuExtension;
 
 public final class ExampleExtension extends MenuExtension {
     @Override public String getIdentifier() { return "example"; }
-    @Override public String getAuthor() { return "xalitoria"; }
+    @Override public String getAuthor() { return "Xalitoria"; }
     @Override public String getVersion() { return "1.0.0"; }
     @Override public List<String> getRequiredPlugins() { return List.of("ExamplePlugin"); }
 
@@ -214,29 +214,29 @@ See [XaliMenu — Extensions](https://wiki.xalitoria.com/xali-menu/extensions/) 
 - **Parse dynamic settings with `ctx.parse(...)`** — `Settings` returns raw `.conf` text. Catalog placeholders (`{name}`, `{slot}`), menu `args`, and PlaceholderAPI values expand only when parsed at runtime.
 - **Call `ctx.abort()` on expected denials** — Abort instead of throwing when an action fails (missing permission, low balance, invalid target) so later actions in the click list do not run.
 - **Stay Folia-safe and non-blocking** — Actions run on the player's region thread; conditions, catalogs, and item properties run on every refresh and must stay fast.
-- **Pass editor metadata** — Supply example placeholder and setting maps to `registerCatalog` and `registerItemProperty` so XaliMenu's web editor displays labeled fields and placeholder hints.
+- **Pass editor metadata** — Supply example placeholder and setting maps to `registerCatalog` and `registerItemProperty` so XaliMenu's web editor shows labeled fields and placeholder hints.
 - **Validate static values** — Implement `ValidatedItemProperty` when fixed config values (without `{` or `%`) can be checked by `/xmenu validate`.
 - **Register through `ExtensionContext`** — Names passed to `context.registerAction("claim", ...)` get `<identifier>:` automatically. Listeners (`context.registerListener`) and menu folders (`context.registerMenuFolder`) clean up automatically on unload.
 
 ## Classloading Isolation
 
-XaliMenu instantiates every `MenuExtension` class to read `identifier` and `requiredPlugins` before checking if the target plugin is installed. If your `MenuExtension` class directly references any type from the target plugin, loading fails with `NoClassDefFoundError` instead of entering `waiting for <Plugin>`.
+XaliMenu creates an instance of your `MenuExtension` class to read `identifier` and `requiredPlugins` **before** checking whether the target plugin is installed. Because Java checks field types and supertypes as soon as a class loads, referencing a target-plugin class directly on your `MenuExtension` fails with `NoClassDefFoundError` instead of entering `waiting for <Plugin>`.
 
-**Problem** — target-plugin type referenced directly inside `MenuExtension`:
+**Problem** — target-plugin type stored directly on `MenuExtension`:
 
 ```kotlin
 import com.example.plugin.ExampleAPI
 
 object BrokenExtension : MenuExtension() {
     override val identifier = "example"
-    override val author = "xalitoria"
+    override val author = "Xalitoria"
     override val version = "1.0.0"
     override val requiredPlugins = listOf("ExamplePlugin")
 
-    private fun api(): ExampleAPI? = ... // Fails before requiredPlugins is checked
+    private var cachedApi: ExampleAPI? = null // Fails when Java loads this class, before requiredPlugins is checked
 
     override fun register(context: ExtensionContext) {
-        context.registerAction("ping") { Action { ctx -> api()?.ping(ctx.player) } }
+        context.registerAction("ping") { Action { ctx -> cachedApi?.ping(ctx.player) } }
     }
 }
 ```
@@ -246,7 +246,7 @@ object BrokenExtension : MenuExtension() {
 ```kotlin
 object SafeExtension : MenuExtension() {
     override val identifier = "example"
-    override val author = "xalitoria"
+    override val author = "Xalitoria"
     override val version = "1.0.0"
     override val requiredPlugins = listOf("ExamplePlugin")
 
@@ -287,14 +287,14 @@ Run the JUnit 5 test suite without a server:
 - Every action, condition, catalog, item property, item source, tab completer, and menu folder used by the shipped `.conf` files is registered.
 - `ShippedMenus` extracts missing files, preserves admin edits, creates `.conf.bak` backups on replace, and detects leftover copies in `plugins/XaliMenu/menus/`.
 
-### Live Bot Tests (`XM_ESSENTIALS`)
-
-End-to-end tests run against a Folia server using Mineflayer bots in [`essentials/live/bot/`](https://github.com/Xalitoria/xali-menu-ext/blob/main/essentials/live/bot/kits.js).
-
-Prerequisites: Node.js/npm, JDK 25 (`JAVA_HOME`), a Folia-compatible EssentialsX jar, and the shared parent workspace containing `menu/` (from [xali-menu](https://github.com/Xalitoria/xali-menu)), `menu-ext/`, and a dev server under `run/folia/`.
+### Live Bot Tests — For Maintainers (Shared Workspace)
 
 > [!NOTE]
-> `menu/live/setup.sh` expects the shared parent-workspace layout (`menu/`, `menu-ext/`, and `run/folia/`). If you cloned `xali-menu-ext` standalone, build with `./gradlew build` and copy `build/libs/xali-menu-ext-essentials-*.jar` manually into your own test server's `plugins/XaliMenu/extensions/` folder instead.
+> This section is for **maintainers using the shared parent workspace** (`menu/`, `menu-ext/`, and `run/folia/`). If you cloned `xali-menu-ext` on its own, build with `./gradlew build` and copy `build/libs/xali-menu-ext-essentials-*.jar` into your own test server's `plugins/XaliMenu/extensions/` folder instead.
+
+End-to-end tests run against a Folia server using Mineflayer bots in [`essentials/live/bot/`](https://github.com/Xalitoria/xali-menu-ext/tree/main/essentials/live/bot).
+
+Prerequisites: Node.js/npm, JDK 25 (`JAVA_HOME`), a Folia-compatible EssentialsX jar, and the shared parent workspace containing `menu/` (from [xali-menu](https://github.com/Xalitoria/xali-menu)), `menu-ext/`, and a dev server under `run/folia/`.
 
 1. From the shared workspace root, build the extension jar (outputs to `build/libs/menu-ext/xali-menu-ext-essentials-*.jar`):
 
