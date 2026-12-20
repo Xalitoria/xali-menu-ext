@@ -52,21 +52,17 @@ object ShippedMenus {
         for ([name, text] in menus) {
             val file = folder.resolve("$name.conf")
             if (file.exists() && (!replace || file.readText(Charsets.UTF_8) == text)) continue
-            put(folder, name, text)
+            val staged = folder.resolve("$name.conf.tmp")
+            try {
+                staged.writeText(text, Charsets.UTF_8)
+                backUp(folder, name)
+                staged.moveTo(file, overwrite = true)
+            } finally {
+                staged.deleteIfExists()
+            }
             written.add(name)
         }
         return written
-    }
-
-    private fun put(folder: Path, name: String, text: String) {
-        val staged = folder.resolve("$name.conf.tmp")
-        try {
-            staged.writeText(text, Charsets.UTF_8)
-            backUp(folder, name)
-            staged.moveTo(folder.resolve("$name.conf"), overwrite = true)
-        } finally {
-            staged.deleteIfExists()
-        }
     }
 
     /** Names of menus that also exist directly in XaliMenu's root `menus/` folder from an earlier manual copy. */
@@ -81,19 +77,15 @@ object ShippedMenus {
     fun install(context: ExtensionContext, namespace: String, names: List<String>): String {
         val folder = context.dataFolder.toPath().resolve("menus")
         val written = write(folder, read(namespace, names))
-        if (written.isNotEmpty()) {
-            context.logger.info("Wrote default menus (${written.joinToString()}) into $folder.")
-        }
+        if (written.isNotEmpty()) context.logger.info("Wrote default menus (${written.joinToString()}) into $folder.")
         val rootMenus = context.dataFolder.toPath().parent?.parent?.resolve("menus")
         if (rootMenus != null) {
             val dupes = leftovers(rootMenus, names)
-            if (dupes.isNotEmpty()) {
-                context.logger.info(
-                    "Found earlier manual copies in $rootMenus (${dupes.joinToString { "$it.conf" }}); " +
-                        "the extension now ships its own menus in $folder (namespace '$namespace'). " +
-                        "Remove the copies in $rootMenus if you want the shipped ones to handle their commands.",
-                )
-            }
+            if (dupes.isNotEmpty()) context.logger.info(
+                "Found earlier manual copies in $rootMenus (${dupes.joinToString { "$it.conf" }}); " +
+                    "the extension now ships its own menus in $folder (namespace '$namespace'). " +
+                    "Remove the copies in $rootMenus if you want the shipped ones to handle their commands."
+            )
         }
         return context.registerMenuFolder(folder.toFile())
     }

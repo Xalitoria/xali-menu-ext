@@ -3,6 +3,7 @@ package mc.xalitoria.menuext.essentials;
 import com.earth2me.essentials.Kit;
 import com.earth2me.essentials.Trade;
 import com.earth2me.essentials.User;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -18,7 +19,9 @@ import net.ess3.api.IEssentials;
 import net.ess3.api.TranslatableException;
 import net.ess3.api.events.AfkStatusChangeEvent;
 import net.ess3.api.events.KitClaimEvent;
+import net.ess3.api.events.UserTeleportHomeEvent;
 import net.ess3.provider.SerializationProvider;
+import net.essentialsx.api.v2.events.HomeModifyEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.xalitoria.menu.Action;
@@ -31,22 +34,23 @@ import net.xalitoria.menu.Settings;
 import net.xalitoria.menu.ValidatedItemProperty;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 
 /**
  * An XaliMenu extension for EssentialsX, which knows nothing of XaliMenu and has no hook for it. It is one of the two extensions in
- * the jar of the `menu-ext/essentials` module, which goes into `plugins/XaliMenu/extensions`; it is not a plugin.
+ * the jar of the {@code menu-ext/essentials} module, which goes into {@code plugins/XaliMenu/extensions}; it is not a plugin.
  *
  * <ul>
- *   <li>Catalogs: `essentials:warps`, `essentials:homes` and `essentials:kits`; every element has `name`, and warps and homes also
- *       `world`, `x`, `y`, `z`; kits `ready` and `wait` (seconds until the kit can be used again).</li>
- *   <li>Conditions: `essentials:state` (`is = afk|god|vanished|muted|jailed`), `essentials:home` (the viewer has a home, `name` for a
- *       given one) and `essentials:kit` (the viewer may use the kit now).</li>
- *   <li>Actions: `essentials:warp`, `essentials:home`, `essentials:sethome`, `essentials:delhome`, `essentials:kit`, `essentials:back`
- *       and `essentials:afk`. They go through EssentialsX's own rules (permissions, delays, fees, the home limit) and answer in its
+ *   <li>Catalogs: {@code essentials:warps}, {@code essentials:homes} and {@code essentials:kits}; every element has {@code name}, and warps and homes also
+ *       {@code world}, {@code x}, {@code y}, {@code z}; kits {@code ready} and {@code wait} (seconds until the kit can be used again).</li>
+ *   <li>Conditions: {@code essentials:state} ({@code is = afk|god|vanished|muted|jailed}), {@code essentials:home} (the viewer has a home, {@code name} for a
+ *       given one) and {@code essentials:kit} (the viewer may use the kit now).</li>
+ *   <li>Actions: {@code essentials:warp}, {@code essentials:home}, {@code essentials:sethome}, {@code essentials:delhome}, {@code essentials:kit}, {@code essentials:back}
+ *       and {@code essentials:afk}. They go through EssentialsX's own rules (permissions, delays, fees, the home limit) and answer in its
  *       language, as its commands do.</li>
- *   <li>Item properties: `essentials:kit-preview` (`kit`, optional `prefix`), which appends the items of a kit to the stack's lore
+ *   <li>Item properties: {@code essentials:kit-preview} ({@code kit}, optional {@code prefix}), which appends the items of a kit to the stack's lore
  *       and validates static kit names.</li>
  * </ul>
  *
@@ -61,7 +65,7 @@ public final class EssentialsExtension extends MenuExtension {
 
     @Override
     public String getAuthor() {
-        return "xalitoria";
+        return "Xalitoria";
     }
 
     @Override
@@ -179,6 +183,18 @@ public final class EssentialsExtension extends MenuExtension {
         static boolean perWarp(User user, String warp, boolean usable) {
             IEssentials ess = essentials();
             return ess != null && (!usable || !ess.getSettings().getPerWarpPermission() || user.isAuthorized("essentials.warps." + warp.toLowerCase(Locale.ROOT)));
+        }
+
+        static boolean worldPermitted(User user, Location target, boolean settingEnabled) {
+            if (!settingEnabled || target == null) return true;
+            World toWorld = target.getWorld();
+            if (toWorld == null || toWorld.equals(user.getBase().getWorld())) return true;
+            String perm = "essentials.worlds." + toWorld.getName();
+            if (!user.isAuthorized(perm)) {
+                user.sendTl("noPerm", perm);
+                return false;
+            }
+            return true;
         }
 
         static Map<String, String> place(String name, Location location) {
@@ -358,14 +374,27 @@ public final class EssentialsExtension extends MenuExtension {
         @Override
         public void run(MenuContext ctx) {
             Ess.run(ctx, "warp", user -> {
-                String name = ctx.parse(this.name);
+                String warpName = ctx.parse(this.name);
                 IEssentials ess = Ess.essentials();
-                if (!Ess.perWarp(user, name, true)) {
-                    user.sendTl("noPerm", "essentials.warps." + name.toLowerCase(Locale.ROOT));
+                if (!Ess.perWarp(user, warpName, true)) {
+                    user.sendTl("noPerm", "essentials.warps." + warpName.toLowerCase(Locale.ROOT));
                     ctx.abort();
                     return;
                 }
-                user.getAsyncTeleport().warp(user, name, new Trade("warp", ess), PlayerTeleportEvent.TeleportCause.COMMAND, Ess.teleportResult(user));
+                Location target = ess.getWarps().getWarp(warpName);
+                if (!Ess.worldPermitted(user, target, ess.getSettings().isWorldTeleportPermissions())) {
+                    ctx.abort();
+                    return;
+                }
+                Trade commandTrade = new Trade("warp", ess);
+                Trade warpTrade = new Trade("warp-" + warpName.toLowerCase(Locale.ROOT), ess);
+                BigDecimal total = BigDecimal.ZERO;
+                BigDecimal warpCost = warpTrade.getCommandCost(user);
+                if (warpCost != null) total = total.add(warpCost);
+                BigDecimal cmdCost = commandTrade.getCommandCost(user);
+                if (cmdCost != null) total = total.add(cmdCost);
+                Trade trade = total.compareTo(BigDecimal.ZERO) > 0 ? new Trade(total, ess) : commandTrade;
+                user.getAsyncTeleport().warp(user, warpName, trade, PlayerTeleportEvent.TeleportCause.COMMAND, Ess.teleportResult(user));
             });
         }
     }
@@ -374,14 +403,27 @@ public final class EssentialsExtension extends MenuExtension {
         @Override
         public void run(MenuContext ctx) {
             Ess.run(ctx, "home", user -> {
-                Location location = user.getHome(ctx.parse(name));
+                String homeName = ctx.parse(this.name);
+                Location location = user.getHome(homeName);
                 if (location == null) {
-                    user.sendTl("invalidHome", ctx.parse(name));
+                    user.sendTl("invalidHome", homeName);
                     ctx.abort();
                     return;
                 }
-                user.getAsyncTeleport().teleport(location, new Trade("home", Ess.essentials()), PlayerTeleportEvent.TeleportCause.COMMAND,
-                    Ess.teleportResult(user, "teleportHome", ctx.parse(name)));
+                IEssentials ess = Ess.essentials();
+                if (!Ess.worldPermitted(user, location, ess.getSettings().isWorldHomePermissions())) {
+                    ctx.abort();
+                    return;
+                }
+                UserTeleportHomeEvent homeEvent = new UserTeleportHomeEvent(
+                    user, homeName, location, UserTeleportHomeEvent.HomeType.HOME);
+                Bukkit.getPluginManager().callEvent(homeEvent);
+                if (homeEvent.isCancelled()) {
+                    ctx.abort();
+                    return;
+                }
+                user.getAsyncTeleport().teleport(location, new Trade("home", ess), PlayerTeleportEvent.TeleportCause.COMMAND,
+                    Ess.teleportResult(user, "teleportHome", homeName));
             });
         }
     }
@@ -391,7 +433,7 @@ public final class EssentialsExtension extends MenuExtension {
         public void run(MenuContext ctx) {
             Ess.run(ctx, "sethome", user -> {
                 String name = ctx.parse(this.name);
-                if (!name.matches("[A-Za-z0-9_-]+")) {
+                if ("bed".equalsIgnoreCase(name) || !name.matches("[A-Za-z0-9_-]+")) {
                     user.sendTl("invalidHomeName");
                     ctx.abort();
                     return;
@@ -409,10 +451,19 @@ public final class EssentialsExtension extends MenuExtension {
                     ctx.abort();
                     return;
                 }
+                Location newLocation = user.getBase().getLocation();
+                HomeModifyEvent modifyEvent = known
+                    ? new HomeModifyEvent(user, user, user.getHome(name), newLocation, name, name, HomeModifyEvent.HomeModifyCause.UPDATE)
+                    : new HomeModifyEvent(user, user, null, newLocation, null, name, HomeModifyEvent.HomeModifyCause.CREATE);
+                Bukkit.getPluginManager().callEvent(modifyEvent);
+                if (modifyEvent.isCancelled()) {
+                    ctx.abort();
+                    return;
+                }
                 Trade trade = new Trade("sethome", ess);
                 trade.isAffordableFor(user);
                 trade.charge(user);
-                user.setHome(name, user.getBase().getLocation());
+                user.setHome(name, newLocation);
                 user.sendTl("homeSet");
             });
         }
@@ -423,6 +474,13 @@ public final class EssentialsExtension extends MenuExtension {
         public void run(MenuContext ctx) {
             Ess.run(ctx, "delhome", user -> {
                 String name = ctx.parse(this.name);
+                HomeModifyEvent modifyEvent = new HomeModifyEvent(
+                    user, user, user.getHome(name), null, name, null, HomeModifyEvent.HomeModifyCause.DELETE);
+                Bukkit.getPluginManager().callEvent(modifyEvent);
+                if (modifyEvent.isCancelled()) {
+                    ctx.abort();
+                    return;
+                }
                 user.delHome(name);
                 user.sendTl("deleteHome", name);
             });
@@ -463,7 +521,23 @@ public final class EssentialsExtension extends MenuExtension {
     private record Back() implements Action {
         @Override
         public void run(MenuContext ctx) {
-            Ess.run(ctx, "back", user -> user.getAsyncTeleport().back(new Trade("back", Ess.essentials()), Ess.teleportResult(user)));
+            Ess.run(ctx, "back", user -> {
+                IEssentials ess = Ess.essentials();
+                Location last = user.getLastLocation();
+                if (last != null && last.getWorld() != null) {
+                    if (!Ess.worldPermitted(user, last, ess.getSettings().isWorldTeleportPermissions())) {
+                        ctx.abort();
+                        return;
+                    }
+                    String backPerm = "essentials.back.into." + last.getWorld().getName();
+                    if (!user.isAuthorized(backPerm)) {
+                        user.sendTl("noPerm", backPerm);
+                        ctx.abort();
+                        return;
+                    }
+                }
+                user.getAsyncTeleport().back(new Trade("back", ess), Ess.teleportResult(user));
+            });
         }
     }
 
@@ -555,6 +629,8 @@ public final class EssentialsExtension extends MenuExtension {
             if (resolved.isEmpty()) return;
             String match = ess.getKits().matchKit(resolved);
             if (match == null) return;
+            User user = Ess.user(ctx);
+            if (user == null || !user.isAuthorized("essentials.kits." + match.toLowerCase(Locale.ROOT))) return;
             List<PreviewEntry> entries = previewEntries(ess, match);
             if (entries.isEmpty()) return;
             List<Component> extra = new ArrayList<>(entries.size());

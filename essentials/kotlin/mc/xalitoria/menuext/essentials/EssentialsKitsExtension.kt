@@ -6,8 +6,10 @@ import com.earth2me.essentials.User
 import com.earth2me.essentials.craftbukkit.Inventories
 import net.ess3.api.IEssentials
 import net.ess3.api.TranslatableException
+import net.ess3.api.events.KitClaimEvent
 import net.ess3.provider.SerializationProvider
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.xalitoria.menu.Action
 import net.xalitoria.menu.Catalog
@@ -20,9 +22,12 @@ import net.xalitoria.menu.MenuExtension
 import net.xalitoria.menu.ValidatedItemProperty
 import org.bukkit.Bukkit
 import org.bukkit.Material
+import org.bukkit.block.Container
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.BlockStateMeta
+import org.bukkit.inventory.meta.BundleMeta
 import java.util.Base64
 import java.util.Locale
 import java.util.TreeSet
@@ -48,9 +53,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object EssentialsKitsExtension : MenuExtension() {
     override val identifier = "kits"
-    override val author = "xalitoria"
+    override val author = "Xalitoria"
     override val version = "1.1.0"
-    override val requiredPlugins = listOf("Essentials")
+    override val requiredPlugins = ["Essentials"]
 
     override fun register(context: ExtensionContext) {
         KitsSupport.register(context)
@@ -70,10 +75,19 @@ private object KitsSupport {
     /** Registers all kit completers, conditions, catalogs, item sources, item properties, actions, and shipped menus. */
     fun register(context: ExtensionContext) {
         // Completers.
-        context.registerCompleter("kits") { sender -> usableKitNames(sender) }
-        context.registerCompleter("preview") { sender -> previewKitNames(sender, usableOnly = false) }
-        context.registerCompleter("preview-usable") { sender -> previewKitNames(sender, usableOnly = true) }
-        context.registerCompleter("editor") { sender -> editorKitNames(sender) }
+        context.registerCompleter("kits") { sender ->
+            val ess = essentials() ?: return@registerCompleter []
+            val user = (sender as? Player)?.let { ess.getUser(it) }
+            if (user != null && !user.isAuthorized("essentials.kit")) return@registerCompleter []
+            TreeSet(ess.kits.kitKeys).filter { user == null || permitted(it, user) }
+        }
+        context.registerCompleter("preview") { previewKitNames(it, usableOnly = false) }
+        context.registerCompleter("preview-usable") { previewKitNames(it, usableOnly = true) }
+        context.registerCompleter("editor") { sender ->
+            val ess = essentials() ?: return@registerCompleter []
+            if (sender is Player && !ess.getUser(sender).isAuthorized("essentials.createkit")) return@registerCompleter []
+            TreeSet(ess.kits.kitKeys).toList()
+        }
 
         // Conditions.
         context.registerCondition("authorized") { s ->
@@ -102,7 +116,7 @@ private object KitsSupport {
                 val match = ess.kits.matchKit(ctx.parse(name).trim()) ?: return@Condition false
                 val user = ess.getUser(ctx.player)
                 if (!user.isAuthorized("essentials.kit") || !permitted(match, user)) return@Condition false
-                runCatching { ready(Kit(match, ess), user) }.getOrDefault(false)
+                runCatching { nextUse(Kit(match, ess), user) == 0L }.getOrDefault(false)
             }
         }
 
@@ -110,25 +124,30 @@ private object KitsSupport {
         context.registerCatalog(
             "kits",
             mapOf(
-                "name" to "tools",
-                "delay" to "600",
+                "name"       to "tools",
+                "delay"      to "600",
                 "delay_text" to "10m",
-                "items" to "4",
-                "permitted" to "true",
-                "ready" to "true",
-                "wait" to "0",
-                "wait_text" to "Ready",
-                "status" to "Ready",
-                "icon" to "kits:tools/0",
+                "items"      to "4",
+                "permitted"  to "true",
+                "ready"      to "true",
+                "wait"       to "0",
+                "wait_text"  to "Ready",
+                "status"     to "Ready",
+                "icon"       to "kits:tools/0",
             ),
             mapOf("usable" to "false"),
         ) { s ->
             val usable = s.boolean("usable", false)
-            Catalog { ctx -> kitsCatalog(ctx, usable) }
+            Catalog { kitsCatalog(it, usable) }
         }
         context.registerCatalog(
             "items",
-            mapOf("kit" to "tools", "slot" to "0", "amount" to "1", "material" to "stone_sword"),
+            mapOf(
+                "kit"      to "tools",
+                "slot"     to "0",
+                "amount"   to "1",
+                "material" to "stone_sword",
+            ),
             mapOf("kit" to "{kit}", "mode" to "preview"),
         ) { s ->
             val kitExpr = s.requireString("kit")
@@ -138,7 +157,7 @@ private object KitsSupport {
                 "editor" -> "essentials.createkit"
                 else -> throw IllegalArgumentException("'mode' must be preview or editor, not '$mode'")
             }
-            Catalog { ctx -> kitItemsCatalog(ctx, kitExpr, perm) }
+            Catalog { kitItemsCatalog(it, kitExpr, perm) }
         }
 
         // Item source.
@@ -149,11 +168,9 @@ private object KitsSupport {
                 val ess = essentials() ?: return null
                 val slash = id.lastIndexOf('/')
                 if (slash <= 0 || slash == id.length - 1) return null
-                val kitName = id.substring(0, slash)
                 val index = id.substring(slash + 1).toIntOrNull() ?: return null
                 if (index < 0) return null
-                val entries = parseEntries(ess, kitName)
-                val copy = entries.getOrNull(index)?.stack?.clone() ?: return null
+                val copy = parseEntries(ess, id.substring(0, slash)).getOrNull(index)?.stack?.clone() ?: return null
                 stripLivePdc(copy)
                 return copy
             }
@@ -182,40 +199,40 @@ private object KitsSupport {
         // Actions.
         context.registerAction("claim") { s ->
             val kitExpr = s.requireString("kit")
-            Action { ctx -> claimKit(ctx, kitExpr) }
+            Action { claimKit(it, kitExpr) }
         }
         context.registerAction("create") { s ->
             val kitExpr = s.requireString("kit")
             val delay = s.long("delay", 0L)
             if (delay < -1) throw IllegalArgumentException("'delay' must be -1 (one-time) or 0 and above, not $delay")
-            Action { ctx -> createKit(ctx, kitExpr, delay) }
+            Action { createKit(it, kitExpr, delay) }
         }
         context.registerAction("add-held") { s ->
             val kitExpr = s.requireString("kit")
-            Action { ctx -> addHeldItem(ctx, kitExpr) }
+            Action { addHeldItem(it, kitExpr) }
         }
         context.registerAction("import-inventory") { s ->
             val kitExpr = s.requireString("kit")
-            Action { ctx -> importInventory(ctx, kitExpr) }
+            Action { importInventory(it, kitExpr) }
         }
         context.registerAction("remove-item") { s ->
             val kitExpr = s.requireString("kit")
             val slotExpr = s.requireString("slot")
-            Action { ctx -> removeItem(ctx, kitExpr, slotExpr) }
+            Action { removeItem(it, kitExpr, slotExpr) }
         }
         context.registerAction("give-item") { s ->
             val kitExpr = s.requireString("kit")
             val slotExpr = s.requireString("slot")
-            Action { ctx -> giveItem(ctx, kitExpr, slotExpr) }
+            Action { giveItem(it, kitExpr, slotExpr) }
         }
         context.registerAction("set-delay") { s ->
             val kitExpr = s.requireString("kit")
             val delayExpr = s.requireString("delay")
-            Action { ctx -> setDelay(ctx, kitExpr, delayExpr) }
+            Action { setDelay(it, kitExpr, delayExpr) }
         }
         context.registerAction("delete") { s ->
             val kitExpr = s.requireString("kit")
-            Action { ctx -> deleteKit(ctx, kitExpr) }
+            Action { deleteKit(it, kitExpr) }
         }
 
         ShippedMenus.install(context, "kits", ShippedMenus.KITS)
@@ -233,14 +250,8 @@ private object KitsSupport {
 
     private fun nextUse(kit: Kit, user: User): Long = runCatching { kit.getNextUse(user) }.getOrDefault(-1L)
 
-    private fun ready(kit: Kit, user: User): Boolean = nextUse(kit, user) == 0L
-
-    private fun waiting(nextUseMs: Long): Long =
-        if (nextUseMs <= 0L) 0L else maxOf(0L, (nextUseMs - System.currentTimeMillis() + 999L) / 1000L)
-
     private fun delayOf(ess: IEssentials, match: String): Long {
-        val kit = ess.kits.getKit(match) ?: return 0L
-        val value = kit["delay"] ?: return 0L
+        val value = ess.kits.getKit(match)?.get("delay") ?: return 0L
         return when (value) {
             is Number -> value.toLong()
             else -> value.toString().trim().toLongOrNull() ?: 0L
@@ -273,17 +284,12 @@ private object KitsSupport {
         runCatching { Kit(match, ess).items?.toMutableList() ?: mutableListOf() }.getOrNull()
 
     private fun unreadable(ctx: MenuContext, kit: String) {
-        ctx.player.sendMessage(ctx.component("&cKit &e$kit &ccannot be read, so it was left unchanged."))
+        ctx.player.sendMessage(
+            Component.text("Kit ", NamedTextColor.RED)
+                .append(Component.text(kit, NamedTextColor.YELLOW))
+                .append(Component.text(" cannot be read, so it was left unchanged.", NamedTextColor.RED)),
+        )
         ctx.abort()
-    }
-
-    private fun countItemLines(lines: List<String>?, currency: String): Int {
-        if (lines.isNullOrEmpty()) return 0
-        var count = 0
-        for (line in lines) {
-            if (!isNonItemLine(line.trim(), currency)) count++
-        }
-        return count
     }
 
     /** Strips custom PersistentDataContainer keys recursively (including containers/bundles) from preview stacks. */
@@ -291,32 +297,46 @@ private object KitsSupport {
         val meta = stack.itemMeta ?: return
         val pdc = meta.persistentDataContainer
         for (key in pdc.keys.toList()) pdc.remove(key)
-        if (meta is org.bukkit.inventory.meta.BlockStateMeta && meta.hasBlockState()) {
+        if (meta is BlockStateMeta && meta.hasBlockState()) {
             val state = meta.blockState
-            if (state is org.bukkit.block.Container) {
-                for (child in state.inventory.contents) if (child != null) stripLivePdc(child)
+            if (state is Container) {
+                val inv = state.inventory
+                val contents = inv.contents
+                for (child in contents) if (child != null) stripLivePdc(child)
+                inv.contents = contents
                 meta.blockState = state
             }
         }
-        if (meta is org.bukkit.inventory.meta.BundleMeta) {
-            val cleaned = meta.items.map { it.clone().also(::stripLivePdc) }
-            meta.setItems(cleaned)
-        }
+        if (meta is BundleMeta) meta.setItems(meta.items.map { it.clone().also(::stripLivePdc) })
         stack.itemMeta = meta
+    }
+
+    private fun hasMenuPdc(stack: ItemStack): Boolean {
+        val meta = stack.itemMeta ?: return false
+        if (meta.persistentDataContainer.keys.any { it.namespace.equals("xalimenu", ignoreCase = true) }) return true
+        if (meta is BlockStateMeta && meta.hasBlockState()) {
+            val state = meta.blockState
+            if (state is Container) {
+                for (child in state.inventory.contents) if (child != null && hasMenuPdc(child)) return true
+            }
+        }
+        if (meta is BundleMeta) {
+            for (child in meta.items) if (hasMenuPdc(child)) return true
+        }
+        return false
     }
 
     /** Parses the real items of [kitName], keeping each item's original index in the kit's raw `items` list. */
     private fun parseEntries(ess: IEssentials, kitName: String): List<ParsedItem> = synchronized(ess.kits) {
-        val match = ess.kits.matchKit(kitName) ?: return emptyList()
-        val rawMap = ess.kits.getKit(match)
-        val rawRef = rawMap?.get("items")
+        val match = ess.kits.matchKit(kitName) ?: return []
+        val rawRef = ess.kits.getKit(match)?.get("items")
         val cached = parsedCache[match]
         if (cached != null && rawRef != null && cached.rawRef === rawRef) return cached.entries
 
         val lines = rawLines(ess, match)
         if (lines.isNullOrEmpty()) {
             parsedCache.remove(match)
-            return emptyList()
+            return []
         }
         if (cached != null && cached.lines == lines) return cached.entries
 
@@ -346,9 +366,7 @@ private object KitsSupport {
                     meta.itemStack
                 }
             }.getOrNull()
-            if (stack != null && stack.type != Material.AIR) {
-                result.add(ParsedItem(rawIndex, stack))
-            }
+            if (stack != null && stack.type != Material.AIR) result.add(ParsedItem(rawIndex, stack))
         }
         if (parsedCache.size > 256 && !parsedCache.containsKey(match)) parsedCache.clear()
         parsedCache[match] = CachedKit(rawRef, lines.toList(), result)
@@ -366,14 +384,27 @@ private object KitsSupport {
         return if (slot >= 0) "slot:$slot $encoded" else encoded
     }
 
-    private fun requirePerm(ctx: MenuContext, permission: String): Boolean {
-        val ess = essentials() ?: return false
+    private fun requireEditorAccess(ctx: MenuContext, permission: String): IEssentials? {
+        if (!ctx.player.isOnline || ctx.player.isDead) {
+            ctx.abort()
+            return null
+        }
+        val ess = essentials() ?: run {
+            ctx.abort()
+            return null
+        }
         val user = ess.getUser(ctx.player)
+        if (user.isJailed) {
+            user.sendTl("jailMessage")
+            ctx.abort()
+            return null
+        }
         if (!user.isAuthorized(permission)) {
             user.sendTl("noAccessCommand")
-            return false
+            ctx.abort()
+            return null
         }
-        return true
+        return ess
     }
 
     private fun fail(ess: IEssentials, user: User, error: Throwable) {
@@ -386,44 +417,31 @@ private object KitsSupport {
 
     // Completer implementations.
 
-    private fun usableKitNames(sender: CommandSender): List<String> {
-        val ess = essentials() ?: return emptyList()
-        val user = (sender as? Player)?.let { ess.getUser(it) }
-        if (user != null && !user.isAuthorized("essentials.kit")) return emptyList()
-        return TreeSet(ess.kits.kitKeys).filter { user == null || permitted(it, user) }
-    }
-
     private fun previewKitNames(sender: CommandSender, usableOnly: Boolean): List<String> {
-        val ess = essentials() ?: return emptyList()
+        val ess = essentials() ?: return []
         val user = (sender as? Player)?.let { ess.getUser(it) }
-        if (user != null && !user.isAuthorized("essentials.showkit")) return emptyList()
+        if (user != null && !user.isAuthorized("essentials.showkit")) return []
         return TreeSet(ess.kits.kitKeys).filter { !usableOnly || user == null || permitted(it, user) }
-    }
-
-    private fun editorKitNames(sender: CommandSender): List<String> {
-        val ess = essentials() ?: return emptyList()
-        if (sender is Player && !ess.getUser(sender).isAuthorized("essentials.createkit")) return emptyList()
-        return TreeSet(ess.kits.kitKeys).toList()
     }
 
     // Catalog implementations.
 
     private fun kitsCatalog(ctx: MenuContext, usable: Boolean): List<Map<String, String>> {
-        val ess = essentials() ?: return emptyList()
+        val ess = essentials() ?: return []
         val user = ess.getUser(ctx.player)
-        if (!user.isAuthorized("essentials.kit")) return emptyList()
+        if (!user.isAuthorized("essentials.kit")) return []
 
         val currency = currencyOf(ess)
         val rows = ArrayList<Map<String, String>>()
         for (name in TreeSet(ess.kits.kitKeys)) {
-            runCatching {
+            try {
                 val allowed = permitted(name, user)
-                if (usable && !allowed) return@runCatching
+                if (usable && !allowed) continue
                 val kit = Kit(name, ess)
                 val delay = delayOf(ess, name)
-                val itemCount = countItemLines(kit.items, currency)
+                val itemCount = kit.items?.count { !isNonItemLine(it.trim(), currency) } ?: 0
                 val next = nextUse(kit, user)
-                val wait = waiting(next)
+                val wait = if (next <= 0L) 0L else maxOf(0L, (next - System.currentTimeMillis() + 999L) / 1000L)
                 val isReady = allowed && next == 0L
                 val status = when {
                     !allowed -> "Locked"
@@ -436,35 +454,34 @@ private object KitsSupport {
                     next < 0L -> "Claimed"
                     else -> formatDelay(wait)
                 }
-                rows.add(
-                    linkedMapOf(
-                        "name" to name,
-                        "delay" to delay.toString(),
-                        "delay_text" to formatDelay(delay),
-                        "items" to itemCount.toString(),
-                        "permitted" to allowed.toString(),
-                        "ready" to isReady.toString(),
-                        "wait" to wait.toString(),
-                        "wait_text" to waitText,
-                        "status" to status,
-                        "icon" to if (itemCount == 0) "chest" else "kits:$name/0",
-                    ),
-                )
-            }
+                rows.add(linkedMapOf(
+                    "name"       to name,
+                    "delay"      to delay.toString(),
+                    "delay_text" to formatDelay(delay),
+                    "items"      to itemCount.toString(),
+                    "permitted"  to allowed.toString(),
+                    "ready"      to isReady.toString(),
+                    "wait"       to wait.toString(),
+                    "wait_text"  to waitText,
+                    "status"     to status,
+                    "icon"       to if (itemCount == 0) "chest" else "kits:$name/0",
+                ))
+            } catch (_: Exception) {}
         }
         return rows
     }
 
     private fun kitItemsCatalog(ctx: MenuContext, kitExpr: String, permission: String): List<Map<String, String>> {
-        val ess = essentials() ?: return emptyList()
-        if (!ess.getUser(ctx.player).isAuthorized(permission)) return emptyList()
-        val match = ess.kits.matchKit(ctx.parse(kitExpr).trim()) ?: return emptyList()
-        val entries = parseEntries(ess, match)
-        return entries.mapIndexed { i, entry ->
+        val ess = essentials() ?: return []
+        val user = ess.getUser(ctx.player)
+        if (!user.isAuthorized(permission)) return []
+        val match = ess.kits.matchKit(ctx.parse(kitExpr).trim()) ?: return []
+        if (!permitted(match, user)) return []
+        return parseEntries(ess, match).mapIndexed { i, entry ->
             linkedMapOf(
-                "kit" to match,
-                "slot" to i.toString(),
-                "amount" to maxOf(1, entry.stack.amount).toString(),
+                "kit"      to match,
+                "slot"     to i.toString(),
+                "amount"   to maxOf(1, entry.stack.amount).toString(),
                 "material" to entry.stack.type.key.key,
             )
         }
@@ -474,20 +491,20 @@ private object KitsSupport {
 
     private class KitInfoProperty(private val kit: String) : ValidatedItemProperty {
         override fun validate(): List<String> {
-            if ('{' in kit || '%' in kit) return emptyList()
+            if ('{' in kit || '%' in kit) return []
             val ess = essentials()
-            return if (ess != null && ess.kits.matchKit(kit) == null) listOf("kit '$kit' does not exist") else emptyList()
+            return if (ess != null && ess.kits.matchKit(kit) == null) ["kit '$kit' does not exist"] else []
         }
 
         override fun apply(item: ItemStack, ctx: MenuContext) {
             val ess = essentials() ?: return
             val match = ess.kits.matchKit(ctx.parse(kit).trim()) ?: return
+            if (!permitted(match, ess.getUser(ctx.player))) return
             val delay = delayOf(ess, match)
-            val count = parseEntries(ess, match).size
-            val extra = listOf(
+            val extra = [
                 noItalic(ctx.component("&7Delay: &f${formatDelay(delay)} &8(${delay}s)")),
-                noItalic(ctx.component("&7Items: &f$count")),
-            )
+                noItalic(ctx.component("&7Items: &f${parseEntries(ess, match).size}")),
+            ]
             item.editMeta { meta ->
                 val lore = meta.lore()?.toMutableList() ?: mutableListOf()
                 lore.addAll(0, extra)
@@ -498,14 +515,15 @@ private object KitsSupport {
 
     private class KitPreviewProperty(private val kit: String, private val prefix: String) : ValidatedItemProperty {
         override fun validate(): List<String> {
-            if ('{' in kit || '%' in kit) return emptyList()
+            if ('{' in kit || '%' in kit) return []
             val ess = essentials()
-            return if (ess != null && ess.kits.matchKit(kit) == null) listOf("kit '$kit' does not exist") else emptyList()
+            return if (ess != null && ess.kits.matchKit(kit) == null) ["kit '$kit' does not exist"] else []
         }
 
         override fun apply(item: ItemStack, ctx: MenuContext) {
             val ess = essentials() ?: return
             val match = ess.kits.matchKit(ctx.parse(kit).trim()) ?: return
+            if (!permitted(match, ess.getUser(ctx.player))) return
             val entries = parseEntries(ess, match)
             if (entries.isEmpty()) return
             val extra = entries.map { entry ->
@@ -522,14 +540,8 @@ private object KitsSupport {
     // Action implementations.
 
     private fun claimKit(ctx: MenuContext, kitExpr: String) {
-        if (!ctx.player.isOnline || ctx.player.isDead) return ctx.abort()
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.kit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.kit") ?: return
         val user = ess.getUser(ctx.player)
-        if (user.isJailed) {
-            user.sendTl("jailMessage")
-            return ctx.abort()
-        }
         try {
             val match = ess.kits.matchKit(ctx.parse(kitExpr).trim())
             if (match == null) {
@@ -540,7 +552,7 @@ private object KitsSupport {
             kit.checkPerms(user)
             kit.checkDelay(user)
             kit.checkAffordable(user)
-            val claimEvent = net.ess3.api.events.KitClaimEvent(user, kit)
+            val claimEvent = KitClaimEvent(user, kit)
             Bukkit.getPluginManager().callEvent(claimEvent)
             if (claimEvent.isCancelled) return ctx.abort()
             kit.chargeUser(user)
@@ -566,19 +578,16 @@ private object KitsSupport {
     }
 
     private fun createKit(ctx: MenuContext, kitExpr: String, delay: Long) {
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.createkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.createkit") ?: return
         val name = ctx.parse(kitExpr).trim().lowercase(Locale.ENGLISH)
         if (!KIT_NAME.matches(name)) {
             ctx.player.sendMessage(ctx.component("&cInvalid kit name. Use letters, digits, _ or -."))
-            ctx.abort()
-            return
+            return ctx.abort()
         }
         synchronized(ess.kits) {
             if (ess.kits.matchKit(name) != null) {
                 ctx.player.sendMessage(ctx.component("&cKit '$name' already exists."))
-                ctx.abort()
-                return
+                return ctx.abort()
             }
             ess.kits.addKit(name, ArrayList(), delay)
         }
@@ -586,12 +595,14 @@ private object KitsSupport {
     }
 
     private fun addHeldItem(ctx: MenuContext, kitExpr: String) {
-        if (!ctx.player.isOnline || ctx.player.isDead) return ctx.abort()
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.createkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.createkit") ?: return
         val held = ctx.player.inventory.itemInMainHand
         if (held.type == Material.AIR || held.amount <= 0) {
             ctx.player.sendMessage(ctx.component("&cHold an item in your main hand to add it."))
+            return ctx.abort()
+        }
+        if (hasMenuPdc(held)) {
+            ctx.player.sendMessage(ctx.component("&cMenu UI items cannot be added to kits."))
             return ctx.abort()
         }
         val match = synchronized(ess.kits) {
@@ -616,14 +627,12 @@ private object KitsSupport {
     }
 
     private fun importInventory(ctx: MenuContext, kitExpr: String) {
-        if (!ctx.player.isOnline || ctx.player.isDead) return ctx.abort()
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.createkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.createkit") ?: return
         val contents = Inventories.getInventory(ctx.player, true)
         val added = ArrayList<String>()
         for (slot in contents.indices) {
             val stack = contents[slot] ?: continue
-            if (stack.type == Material.AIR || stack.amount <= 0) continue
+            if (stack.type == Material.AIR || stack.amount <= 0 || hasMenuPdc(stack)) continue
             added.add(serializeItem(ess, stack.clone(), slot))
         }
         if (added.isEmpty()) {
@@ -658,9 +667,7 @@ private object KitsSupport {
     }
 
     private fun removeItem(ctx: MenuContext, kitExpr: String, slotExpr: String) {
-        if (!ctx.player.isOnline || ctx.player.isDead) return ctx.abort()
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.createkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.createkit") ?: return
         val index = ctx.parse(slotExpr).trim().toIntOrNull() ?: return ctx.abort()
         val match = synchronized(ess.kits) {
             val found = ess.kits.matchKit(ctx.parse(kitExpr).trim()) ?: return ctx.abort()
@@ -684,50 +691,40 @@ private object KitsSupport {
     }
 
     private fun giveItem(ctx: MenuContext, kitExpr: String, slotExpr: String) {
-        if (!ctx.player.isOnline || ctx.player.isDead) return ctx.abort()
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.createkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.createkit") ?: return
         val match = ess.kits.matchKit(ctx.parse(kitExpr).trim()) ?: return ctx.abort()
         if (!checkKitPerm(ess, ctx, match)) return ctx.abort()
         val index = ctx.parse(slotExpr).trim().toIntOrNull() ?: return ctx.abort()
         val entries = parseEntries(ess, match)
         if (index !in entries.indices) return ctx.abort()
-        val copy = entries[index].stack.clone()
         val player = ctx.player
-        for (leftover in player.inventory.addItem(copy).values) {
+        for (leftover in player.inventory.addItem(entries[index].stack.clone()).values) {
             player.world.dropItemNaturally(player.location, leftover)
         }
     }
 
     private fun setDelay(ctx: MenuContext, kitExpr: String, delayExpr: String) {
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.createkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.createkit") ?: return
         val seconds = ctx.parse(delayExpr).trim().toLongOrNull()
         if (seconds == null) {
             ctx.player.sendMessage(ctx.component("&cDelay must be a whole number of seconds (-1 for one-time)."))
-            ctx.abort()
-            return
+            return ctx.abort()
         }
         if (seconds < -1L) {
             ctx.player.sendMessage(ctx.component("&cDelay must be -1 (one-time) or 0 and above."))
-            ctx.abort()
-            return
+            return ctx.abort()
         }
         val match = synchronized(ess.kits) {
             val found = ess.kits.matchKit(ctx.parse(kitExpr).trim())
             if (found == null) {
                 ctx.player.sendMessage(ctx.component("&cKit not found."))
-                ctx.abort()
-                return
+                return ctx.abort()
             }
-            if (!checkKitPerm(ess, ctx, found)) {
-                ctx.abort()
-                return
-            }
+            if (!checkKitPerm(ess, ctx, found)) return ctx.abort()
             val lines = rawLines(ess, found)
             if (lines == null) {
                 unreadable(ctx, found)
-                return
+                return ctx.abort()
             }
             ess.kits.addKit(found, lines, seconds)
             parsedCache.remove(found)
@@ -737,23 +734,20 @@ private object KitsSupport {
     }
 
     private fun deleteKit(ctx: MenuContext, kitExpr: String) {
-        val ess = essentials() ?: return ctx.abort()
-        if (!requirePerm(ctx, "essentials.delkit")) return ctx.abort()
+        val ess = requireEditorAccess(ctx, "essentials.delkit") ?: return
         val user = ess.getUser(ctx.player)
         val match = synchronized(ess.kits) {
             val found = ess.kits.matchKit(ctx.parse(kitExpr).trim())
             if (found == null) {
                 user.sendTl("kitNotFound")
-                ctx.abort()
-                return
+                return ctx.abort()
             }
             // Match EssentialsX's Commanddelkit: deleting a kit also requires essentials.kits.<name>.
             try {
                 Kit(found, ess).checkPerms(user)
             } catch (error: Exception) {
                 fail(ess, user, error)
-                ctx.abort()
-                return
+                return ctx.abort()
             }
             ess.kits.removeKit(found)
             parsedCache.remove(found)

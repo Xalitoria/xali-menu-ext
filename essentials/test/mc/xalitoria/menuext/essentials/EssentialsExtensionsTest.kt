@@ -4,6 +4,7 @@ import net.xalitoria.menu.ExtensionContext
 import net.xalitoria.menu.MenuExtension
 import java.io.File
 import java.lang.reflect.Proxy
+import java.net.URL
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,7 +19,7 @@ import kotlin.test.assertTrue
 
 class EssentialsExtensionsTest {
     /** Loads the module's classes where no class of EssentialsX can be found, as XaliMenu does before EssentialsX has enabled. */
-    private class WithoutEssentials(urls: Array<java.net.URL>) : URLClassLoader(urls, EssentialsExtensionsTest::class.java.classLoader) {
+    private class WithoutEssentials(urls: Array<URL>) : URLClassLoader(urls, EssentialsExtensionsTest::class.java.classLoader) {
         override fun loadClass(name: String, resolve: Boolean): Class<*> {
             if (name.startsWith("com.earth2me.") || name.startsWith("net.ess3.")) throw ClassNotFoundException(name)
             if (name.startsWith("mc.xalitoria.menuext.")) {
@@ -30,12 +31,6 @@ class EssentialsExtensionsTest {
             }
             return super.loadClass(name, resolve)
         }
-    }
-
-    private fun create(loader: ClassLoader, name: String): MenuExtension {
-        val type = Class.forName(name, true, loader)
-        val field = runCatching { type.getDeclaredField("INSTANCE") }.getOrNull()
-        return (field?.get(null) ?: type.getDeclaredConstructor().newInstance()) as MenuExtension
     }
 
     private fun fakeContext(
@@ -69,10 +64,12 @@ class EssentialsExtensionsTest {
     private val javaLocation = EssentialsExtension::class.java.protectionDomain.codeSource.location
 
     @Test
-    fun theExtensionsAreCreatedAndDescribedWithoutEssentialsX() {
+    fun `the extensions are created and described without EssentialsX`() {
         WithoutEssentials(arrayOf(location, javaLocation)).use { loader ->
             for (name in ["mc.xalitoria.menuext.essentials.EssentialsExtension", "mc.xalitoria.menuext.essentials.EssentialsKitsExtension"]) {
-                val extension = create(loader, name)
+                val type = Class.forName(name, true, loader)
+                val field = runCatching { type.getDeclaredField("INSTANCE") }.getOrNull()
+                val extension = (field?.get(null) ?: type.getDeclaredConstructor().newInstance()) as MenuExtension
                 assertEquals(["Essentials"], extension.requiredPlugins, name)
                 assertTrue(extension.identifier.matches(Regex("[a-z0-9_.-]+")), name)
                 assertTrue(extension.canRegister(), name)
@@ -81,13 +78,13 @@ class EssentialsExtensionsTest {
     }
 
     @Test
-    fun theIdentifiersAreDifferent() {
+    fun `the identifiers are different`() {
         assertEquals(setOf("essentials", "kits"), setOf(EssentialsExtension().identifier, EssentialsKitsExtension.identifier))
     }
 
     /** What each extension adds, by the name it registers (XaliMenu adds `identifier:`): menu files rely on these, so a change here is a deliberate one. */
     @Test
-    fun theyAddWhatTheMenuFilesUse() {
+    fun `they add what the menu files use`() {
         val root = Files.createTempDirectory("menu-ext-test")
         try {
             val added = sortedSetOf<String>()
@@ -111,19 +108,15 @@ class EssentialsExtensionsTest {
             assertTrue(missing.isEmpty(), "missing $missing from $added")
 
             assertEquals([essDir.resolve("menus").toFile(), kitsDir.resolve("menus").toFile()], folders)
-            for (name in ShippedMenus.ESSENTIALS) {
-                assertTrue(essDir.resolve("menus/$name.conf").exists(), "missing shipped menu essentials:$name")
-            }
-            for (name in ShippedMenus.KITS) {
-                assertTrue(kitsDir.resolve("menus/$name.conf").exists(), "missing shipped menu kits:$name")
-            }
+            for (name in ShippedMenus.ESSENTIALS) assertTrue(essDir.resolve("menus/$name.conf").exists(), "missing shipped menu essentials:$name")
+            for (name in ShippedMenus.KITS) assertTrue(kitsDir.resolve("menus/$name.conf").exists(), "missing shipped menu kits:$name")
         } finally {
             root.toFile().deleteRecursively()
         }
     }
 
     @Test
-    fun shippedMenusKeepAdminEditsAndDetectManualCopies() {
+    fun `shipped menus keep admin edits and detect manual copies`() {
         val root = Files.createTempDirectory("menu-ext-shipped")
         try {
             val folder = root.resolve("extensions/kits/menus")
@@ -135,6 +128,8 @@ class EssentialsExtensionsTest {
             assertTrue("menu = \"kits:kitpreview\"" in defaults.getValue("kits"))
             assertTrue("menu = \"kits:kiteditor\"" in defaults.getValue("kits"))
             assertTrue("menu = \"kits:kits\"" in defaults.getValue("kitpreview"))
+            assertTrue("kit = [\"@kits:preview-usable\"]" in defaults.getValue("kitpreview"))
+            assertTrue("condition { type = \"kits:exists\", name = \"{kit}\", permitted = true }" in defaults.getValue("kitpreview"))
             assertTrue("menu = \"kits:kits\"" in defaults.getValue("kiteditor"))
 
             // An admin's edits are never overwritten automatically.
